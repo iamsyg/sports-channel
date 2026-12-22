@@ -1,6 +1,6 @@
 import { createBrowserRouter } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
-import { BackendStatusCard } from './components/BackendStatusCard';
+import { ServiceStatusIndicator } from './components/ServiceStatusIndicator';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
@@ -18,7 +18,7 @@ export const router = createBrowserRouter([
               Foundation shell is ready. Live matches, ball-by-ball commentary, predictions, and fan
               chat will be implemented incrementally.
             </p>
-            <BackendStatusCard />
+            <ServiceStatusIndicator />
           </section>
         ),
       },

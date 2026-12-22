@@ -25,17 +25,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     get_settings.cache_clear()
 
 
-def test_foundation_ping_success(client: TestClient) -> None:
-    response = client.get("/api/v1/foundation-ping")
-    assert response.status_code == 200
-    assert response.json() == {
-        "status": "ok",
-        "service": "Krikbuzz Live",
-        "environment": "test",
-        "temporary": True,
-    }
-
-
 def test_unknown_route_returns_404(client: TestClient) -> None:
     response = client.get("/api/v1/does-not-exist")
     assert response.status_code == 404
@@ -43,7 +32,7 @@ def test_unknown_route_returns_404(client: TestClient) -> None:
 
 def test_cors_allows_configured_origin(client: TestClient) -> None:
     response = client.get(
-        "/api/v1/foundation-ping",
+        "/api/health",
         headers={"Origin": "http://localhost:5173"},
     )
     assert response.status_code == 200
@@ -52,7 +41,7 @@ def test_cors_allows_configured_origin(client: TestClient) -> None:
 
 def test_cors_blocks_unconfigured_origin(client: TestClient) -> None:
     response = client.get(
-        "/api/v1/foundation-ping",
+        "/api/health",
         headers={"Origin": "http://untrusted.example"},
     )
     assert response.status_code == 200
