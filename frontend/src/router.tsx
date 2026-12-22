@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
+import { BackendStatusCard } from './components/BackendStatusCard';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
@@ -11,11 +12,14 @@ export const router = createBrowserRouter([
       {
         index: true,
         element: (
-          <PlaceholderPage
-            title="Krikbuzz Live"
-            description="Foundation shell is ready. Live matches, ball-by-ball commentary, predictions, and fan chat will be implemented incrementally."
-            note="Temporary backend connectivity check will be wired during Stage C (frontend-backend integration)."
-          />
+          <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
+            <h1 className="text-xl font-semibold tracking-tight text-slate-50">Krikbuzz Live</h1>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-300">
+              Foundation shell is ready. Live matches, ball-by-ball commentary, predictions, and fan
+              chat will be implemented incrementally.
+            </p>
+            <BackendStatusCard />
+          </section>
         ),
       },
       {
