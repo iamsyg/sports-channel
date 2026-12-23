@@ -16,6 +16,8 @@ const navItems: NavItem[] = [
 
 export function AppShell() {
   const { isAuthenticated, user, clearAuth } = useAuth();
+  const visibleNavItems =
+    user?.role === 'admin' ? [...navItems, { to: '/admin', label: 'Admin' }] : navItems;
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
@@ -30,7 +32,7 @@ export function AppShell() {
 
           <div className="hidden items-center gap-2 sm:flex">
             <nav aria-label="Primary navigation" className="flex items-center gap-1">
-              {navItems.map((item) => (
+              {visibleNavItems.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}

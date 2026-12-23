@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user, require_admin
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import AuthResponse, AuthUserResponse, LoginRequest, SignupRequest
@@ -69,3 +69,14 @@ def get_me(current_user: Annotated[User, Depends(get_current_user)]) -> AuthUser
         name=current_user.display_name,
         role=current_user.role,  # type: ignore[arg-type]
     )
+
+
+@auth_router.get(
+    "/admin/check",
+    status_code=status.HTTP_200_OK,
+)
+def admin_access_check(
+    current_user: Annotated[User, Depends(require_admin)],
+) -> dict[str, str]:
+    """Verify server-side admin role enforcement."""
+    return {"status": "ok", "role": current_user.role}

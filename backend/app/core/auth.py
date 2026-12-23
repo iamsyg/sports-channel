@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Callable
 from typing import Annotated
 
 import jwt
@@ -25,7 +26,11 @@ def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
-    """Validate Authorization: Bearer <jwt> and return the active User."""
+    """Validate Authorization: Bearer <jwt> and return the active User from DB.
+
+    Always loads role and active status from the database rather than trusting
+    token claims or client-supplied parameters.
+    """
     if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
         raise _unauthorized("Authentication required.")
 
@@ -50,3 +55,22 @@ def get_current_user(
         raise _unauthorized("Authentication token is no longer valid.")
 
     return user
+
+
+def require_roles(*allowed_roles: str) -> Callable[[User], User]:
+    """Dependency factory enforcing that the authenticated user holds an allowed role."""
+    allowed = frozenset(allowed_roles)
+
+    def _check_role(current_user: Annotated[User, Depends(get_current_user)]) -> User:
+        if current_user.role not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to perform this action.",
+            )
+        return current_user
+
+    return _check_role
+
+
+require_admin = require_roles("admin")
+require_fan_or_admin = require_roles("fan", "admin")

@@ -1,6 +1,7 @@
 import { createBrowserRouter } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ServiceStatusIndicator } from './components/ServiceStatusIndicator';
+import { AdminPage } from './pages/AdminPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
@@ -41,6 +42,10 @@ export const router = createBrowserRouter([
             description="Placeholder route for prediction rankings and user scores."
           />
         ),
+      },
+      {
+        path: 'admin',
+        element: <AdminPage />,
       },
       {
         path: 'signup',
