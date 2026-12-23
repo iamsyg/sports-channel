@@ -26,6 +26,17 @@ class SignupRequest(BaseModel):
         return cleaned
 
 
+class LoginRequest(BaseModel):
+    """Login request schema.
+
+    Avoids exposing password complexity rules on login so invalid credentials
+    return a generic 401 response.
+    """
+
+    email: EmailStr
+    password: str = Field(..., min_length=1, max_length=128)
+
+
 class AuthUserResponse(BaseModel):
     """Public user representation (never includes password_hash)."""
 

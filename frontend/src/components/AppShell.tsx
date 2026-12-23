@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { useAuth } from '../lib/authContext';
 
 interface NavItem {
   to: string;
@@ -14,6 +15,8 @@ const navItems: NavItem[] = [
 ];
 
 export function AppShell() {
+  const { isAuthenticated, user, clearAuth } = useAuth();
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
       <header className="sticky top-0 z-20 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
@@ -25,24 +28,39 @@ export function AppShell() {
             <span>Krikbuzz Live</span>
           </NavLink>
 
-          <nav aria-label="Primary navigation" className="hidden items-center gap-1 sm:flex">
-            {navItems.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'text-slate-300 hover:bg-slate-900 hover:text-slate-100'
-                  }`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
+          <div className="hidden items-center gap-2 sm:flex">
+            <nav aria-label="Primary navigation" className="flex items-center gap-1">
+              {navItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'text-slate-300 hover:bg-slate-900 hover:text-slate-100'
+                    }`
+                  }
+                >
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
+
+            {isAuthenticated && user ? (
+              <div className="ml-2 flex items-center gap-2 border-l border-slate-800 pl-3">
+                <span className="text-xs text-slate-300">{user.name}</span>
+                <button
+                  type="button"
+                  onClick={clearAuth}
+                  className="rounded-md border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800"
+                >
+                  Sign out
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       </header>
 

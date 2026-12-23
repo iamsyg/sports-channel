@@ -1,6 +1,7 @@
-import { createBrowserRouter, Link } from 'react-router-dom';
+import { createBrowserRouter } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ServiceStatusIndicator } from './components/ServiceStatusIndicator';
+import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SignupPage } from './pages/SignupPage';
@@ -47,20 +48,7 @@ export const router = createBrowserRouter([
       },
       {
         path: 'login',
-        element: (
-          <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
-            <h1 className="text-xl font-semibold tracking-tight text-slate-50">Account</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-300">
-              Sign in will be implemented in the next feature. New here?
-            </p>
-            <Link
-              to="/signup"
-              className="mt-4 inline-flex items-center rounded-md bg-emerald-500 px-4 py-2 text-sm font-medium text-slate-950 transition-colors hover:bg-emerald-400"
-            >
-              Create fan account
-            </Link>
-          </section>
-        ),
+        element: <LoginPage />,
       },
       {
         path: '*',

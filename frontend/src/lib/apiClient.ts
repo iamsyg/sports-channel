@@ -1,3 +1,4 @@
+import { getStoredAuthToken } from './authStorage';
 import { env } from './env';
 
 export class ApiError extends Error {
@@ -15,6 +16,13 @@ export class ApiError extends Error {
 export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   query?: Record<string, string | number | boolean | undefined | null>;
+  skipAuth?: boolean;
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
 }
 
 function buildUrl(path: string, query?: ApiRequestOptions['query']): string {
@@ -36,7 +44,7 @@ export async function apiRequest<TResponse>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<TResponse> {
-  const { body, query, headers, ...rest } = options;
+  const { body, query, headers, skipAuth, ...rest } = options;
   const requestHeaders = new Headers(headers);
 
   if (body !== undefined && !requestHeaders.has('Content-Type')) {
@@ -45,6 +53,15 @@ export async function apiRequest<TResponse>(
 
   if (!requestHeaders.has('Accept')) {
     requestHeaders.set('Accept', 'application/json');
+  }
+
+  let sentBearerToken = false;
+  if (!skipAuth && !requestHeaders.has('Authorization')) {
+    const token = getStoredAuthToken();
+    if (token) {
+      requestHeaders.set('Authorization', `Bearer ${token}`);
+      sentBearerToken = true;
+    }
   }
 
   const response = await fetch(buildUrl(path, query), {
@@ -58,6 +75,10 @@ export async function apiRequest<TResponse>(
   const payload = isJson ? await response.json() : await response.text();
 
   if (!response.ok) {
+    if (response.status === 401 && sentBearerToken && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+
     const message =
       typeof payload === 'object' && payload !== null && 'detail' in payload
         ? String((payload as { detail: unknown }).detail)

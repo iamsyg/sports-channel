@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { setUnauthorizedHandler } from './apiClient';
 import type { AuthResponse, AuthUser } from '../types/auth';
 import {
   clearStoredAuth,
@@ -32,6 +41,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthState({ token: null, user: null });
     clearStoredAuth();
   }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(clearAuth);
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [clearAuth]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
