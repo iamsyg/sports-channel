@@ -8,7 +8,7 @@ from app.db.base import Base, TimestampMixin
 
 class User(Base, TimestampMixin):
     __tablename__ = "users"
-    __table_args__ = (CheckConstraint("role IN ('user', 'admin')", name="valid_role"),)
+    __table_args__ = (CheckConstraint("role IN ('fan', 'admin')", name="valid_role"),)
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -23,5 +23,5 @@ class User(Base, TimestampMixin):
     )
     display_name: Mapped[str] = mapped_column(String(100), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    role: Mapped[str] = mapped_column(String(20), nullable=False, default="user")
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="fan")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

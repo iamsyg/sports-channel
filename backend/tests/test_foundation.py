@@ -15,6 +15,7 @@ from app.main import create_app
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/test")
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-at-least-32-bytes-long")
     monkeypatch.setenv("CORS_ORIGINS", "http://localhost:5173")
     monkeypatch.setenv("APP_NAME", "Krikbuzz Live")
     monkeypatch.setenv("APP_ENV", "test")
@@ -50,6 +51,7 @@ def test_cors_blocks_unconfigured_origin(client: TestClient) -> None:
 
 def test_settings_requires_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-at-least-32-bytes-long")
     with pytest.raises(ValidationError) as exc_info:
         Settings(_env_file=None)
     assert "database_url" in str(exc_info.value)
@@ -60,6 +62,7 @@ def test_settings_rejects_invalid_log_level() -> None:
         Settings(
             _env_file=None,
             database_url="postgresql+psycopg://postgres:postgres@localhost:5432/test",
+            jwt_secret_key="test-secret-key-at-least-32-bytes-long",
             log_level="VERBOSE",
         )
     assert "LOG_LEVEL" in str(exc_info.value)
@@ -69,6 +72,7 @@ def test_settings_parses_cors_origins_formats() -> None:
     comma_settings = Settings(
         _env_file=None,
         database_url="postgresql+psycopg://postgres:postgres@localhost:5432/test",
+        jwt_secret_key="test-secret-key-at-least-32-bytes-long",
         cors_origins="http://localhost:5173, http://127.0.0.1:5173",
     )
     assert comma_settings.cors_origins == ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -76,6 +80,7 @@ def test_settings_parses_cors_origins_formats() -> None:
     json_settings = Settings(
         _env_file=None,
         database_url="postgresql+psycopg://postgres:postgres@localhost:5432/test",
+        jwt_secret_key="test-secret-key-at-least-32-bytes-long",
         cors_origins='["http://localhost:5173","http://localhost:3000"]',
     )
     assert json_settings.cors_origins == ["http://localhost:5173", "http://localhost:3000"]

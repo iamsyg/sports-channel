@@ -22,6 +22,7 @@ def migrated_db_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     db_path = tmp_path / "test_krikbuzz.db"
     db_url = f"sqlite:///{db_path.as_posix()}"
     monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-at-least-32-bytes-long")
     get_settings.cache_clear()
 
     backend_dir = Path(__file__).resolve().parent.parent
@@ -52,6 +53,7 @@ def test_migration_upgrade_downgrade_cycle(tmp_path: Path, monkeypatch: pytest.M
     db_path = tmp_path / "cycle.db"
     db_url = f"sqlite:///{db_path.as_posix()}"
     monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-at-least-32-bytes-long")
     get_settings.cache_clear()
 
     backend_dir = Path(__file__).resolve().parent.parent

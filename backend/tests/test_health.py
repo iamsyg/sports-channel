@@ -9,6 +9,7 @@ from app.main import create_app
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/test")
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-at-least-32-bytes-long")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     get_settings.cache_clear()
     app = create_app()

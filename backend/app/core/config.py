@@ -25,6 +25,13 @@ class Settings(BaseSettings):
         min_length=1,
         description="PostgreSQL SQLAlchemy connection URL (required).",
     )
+    jwt_secret_key: str = Field(
+        ...,
+        min_length=16,
+        description="Secret key used to sign JWT tokens (required, min 16 chars).",
+    )
+    jwt_algorithm: str = Field(default="HS256")
+    jwt_expire_minutes: int = Field(default=60, ge=1)
 
     @field_validator("cors_origins", mode="before")
     @classmethod
