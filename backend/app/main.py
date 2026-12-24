@@ -4,12 +4,16 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.auth import auth_router
 from app.api.health import health_router
+from app.api.matches import matches_router
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.db.session import get_session_factory
+from app.services.match_service import seed_demo_match
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +25,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         "Starting application",
         extra={"app_name": settings.app_name, "environment": settings.app_env},
     )
+    try:
+        with get_session_factory()() as db:
+            seed_demo_match(db)
+    except SQLAlchemyError:
+        logger.warning("Demo match seed unavailable; check database and migrations")
     yield
     logger.info("Shutting down application")
 
@@ -43,6 +52,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    application.include_router(matches_router)
     application.include_router(health_router)
     application.include_router(auth_router)
     application.include_router(api_router)

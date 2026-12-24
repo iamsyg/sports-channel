@@ -4,6 +4,8 @@ import { ServiceStatusIndicator } from './components/ServiceStatusIndicator';
 import { AdminPage } from './pages/AdminPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { MatchesPage } from './pages/MatchesPage';
+import { MatchDetailPage } from './pages/MatchDetailPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SignupPage } from './pages/SignupPage';
 
@@ -25,15 +27,8 @@ export const router = createBrowserRouter([
           </section>
         ),
       },
-      {
-        path: 'matches',
-        element: (
-          <PlaceholderPage
-            title="Matches"
-            description="Placeholder route for upcoming, live, and completed cricket matches."
-          />
-        ),
-      },
+      { path: 'matches', element: <MatchesPage /> },
+      { path: 'matches/:id', element: <MatchDetailPage /> },
       {
         path: 'leaderboard',
         element: (
