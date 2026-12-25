@@ -2,10 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { BallFeed } from '../components/BallFeed';
 import { ScoreboardCard } from '../components/ScoreboardCard';
 import { Link, useParams } from 'react-router-dom';
-import { adaptBallHistoryToScoreboard } from '../lib/scoreboardAdapter';
 import { ApiError } from '../lib/apiClient';
 import { fetchBallHistory } from '../lib/ballApi';
 import { fetchMatch } from '../lib/matchApi';
+import { fetchScoreboard } from '../lib/scoreboardApi';
 
 export function MatchDetailPage() {
   const { id } = useParams();
@@ -17,6 +17,11 @@ export function MatchDetailPage() {
   const history = useQuery({
     queryKey: ['match', id, 'balls', 0],
     queryFn: () => fetchBallHistory(match.data!.id, 0),
+    enabled: match.isSuccess,
+  });
+  const scoreboard = useQuery({
+    queryKey: ['match', id, 'scoreboard'],
+    queryFn: () => fetchScoreboard(match.data!.id),
     enabled: match.isSuccess,
   });
 
@@ -53,29 +58,33 @@ export function MatchDetailPage() {
             <p className="mt-2 text-sm text-slate-400">
               {match.data.overs_per_innings} overs per innings
             </p>
-            {match.data.current_innings_number !== null ? (
-              <p className="mt-2 text-sm text-slate-400">
-                Innings {match.data.current_innings_number}
-              </p>
-            ) : null}
           </article>
-          {history.isSuccess &&
-          match.data.current_innings_number !== null &&
-          history.data.balls.some(
-            (ball) => ball.innings_number === match.data.current_innings_number,
-          ) ? (
-            <div className="mt-5">
-              <ScoreboardCard
-                innings={
-                  adaptBallHistoryToScoreboard(
-                    match.data.id,
-                    match.data.current_innings_number,
-                    match.data.overs_per_innings,
-                    history.data.balls,
-                  ).innings[0]
-                }
-              />
+          {scoreboard.isPending ? (
+            <p role="status" className="mt-4">
+              Loading scoreboard…
+            </p>
+          ) : null}
+          {scoreboard.isError ? (
+            <div role="alert" className="mt-4">
+              <p>Unable to load scoreboard.</p>
+              <button
+                className="mt-2 text-emerald-300 underline"
+                onClick={() => void scoreboard.refetch()}
+              >
+                Try again
+              </button>
             </div>
+          ) : null}
+          {scoreboard.isSuccess && scoreboard.data.innings.length > 0 ? (
+            <section className="mt-5 space-y-3" aria-label="Scoreboard">
+              {scoreboard.data.innings.map((innings) => (
+                <ScoreboardCard
+                  key={innings.innings_number}
+                  innings={innings}
+                  isCurrent={innings.innings_number === scoreboard.data.current_innings_number}
+                />
+              ))}
+            </section>
           ) : null}
           <BallFeed
             balls={history.data?.balls ?? []}

@@ -14,5 +14,6 @@ export interface InningsScore {
 
 export interface ScoreboardResponse {
   match_id: string;
+  current_innings_number: number | null;
   innings: InningsScore[];
 }

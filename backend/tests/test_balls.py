@@ -150,3 +150,49 @@ def test_completed_innings_rejects_delivery_without_partial_write(ball_client):
             select(func.count()).select_from(Ball).where(Ball.match_id == match_id)
         )
         assert after_count == before_count == 12
+
+
+def test_scoreboard_reconstructs_totals_and_innings_on_refresh(ball_client):
+    client, factory, (match_id, first_innings_id) = ball_client
+    _write(factory, match_id, first_innings_id, Delivery(batter_runs=4))
+    _write(
+        factory,
+        match_id,
+        first_innings_id,
+        Delivery(extra_runs=2, extra_type=ExtraType.WIDE),
+    )
+    with factory() as db:
+        match = db.get(Match, match_id)
+        second = Innings(innings_number=2, batting_team="South", bowling_team="North")
+        match.innings.append(second)
+        match.current_innings_number = 2
+        db.commit()
+        second_id = second.id
+    _write(
+        factory,
+        match_id,
+        second_id,
+        Delivery(batter_runs=4, extra_runs=1, extra_type=ExtraType.NO_BALL),
+    )
+
+    first_response = client.get(f"/api/matches/{match_id}/scoreboard")
+    refreshed_response = client.get(f"/api/matches/{match_id}/scoreboard")
+    assert first_response.status_code == 200
+    assert first_response.json() == refreshed_response.json()
+    payload = first_response.json()
+    assert payload["current_innings_number"] == 2
+    assert [innings["runs"] for innings in payload["innings"]] == [6, 5]
+    assert [innings["overs"] for innings in payload["innings"]] == ["0.1", "0.0"]
+    assert [innings["run_rate"] for innings in payload["innings"]] == [36.0, 0.0]
+    assert payload["innings"][0]["batter_runs"] == 4
+    assert payload["innings"][0]["extras"] == 2
+    assert payload["innings"][1]["recorded_deliveries"] == 1
+
+
+def test_scoreboard_zero_balls_and_unknown_match(ball_client):
+    client, _, (match_id, _) = ball_client
+    response = client.get(f"/api/matches/{match_id}/scoreboard")
+    assert response.status_code == 200
+    assert response.json()["innings"][0]["overs"] == "0.0"
+    assert response.json()["innings"][0]["run_rate"] == 0.0
+    assert client.get(f"/api/matches/{uuid4()}/scoreboard").status_code == 404

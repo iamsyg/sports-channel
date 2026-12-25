@@ -11,6 +11,7 @@ from app.api.balls import balls_router
 from app.api.health import health_router
 from app.api.matches import matches_router
 from app.api.router import api_router
+from app.api.scoreboard import scoreboard_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.session import get_session_factory
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    application.include_router(scoreboard_router)
     application.include_router(balls_router)
     application.include_router(matches_router)
     application.include_router(health_router)
