@@ -1,0 +1,63 @@
+import type { BallEvent } from '../types/ball';
+
+function deliveryLabel(ball: BallEvent): string {
+  const over = `${ball.over_number}.${ball.ball_in_over}`;
+  const totalRuns = ball.runs_off_bat + ball.extra_runs;
+  const outcome = ball.is_wicket
+    ? `Wicket · ${ball.wicket_type?.replaceAll('_', ' ')} · ${totalRuns} total`
+    : ball.extra_type
+      ? `${totalRuns} run${totalRuns === 1 ? '' : 's'} · ${ball.extra_type.replaceAll('_', ' ')}`
+      : `${ball.runs_off_bat} run${ball.runs_off_bat === 1 ? '' : 's'}`;
+  return `${over} · ${outcome}`;
+}
+
+export function BallFeed({
+  balls,
+  isPending,
+  isError,
+  onRetry,
+}: {
+  balls: BallEvent[];
+  isPending: boolean;
+  isError: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <section className="mt-5" aria-labelledby="ball-feed-heading">
+      <h2 id="ball-feed-heading" className="mb-3 text-lg font-semibold text-slate-50">
+        Ball by ball
+      </h2>
+      {isPending ? <p role="status">Loading ball history…</p> : null}
+      {isError ? (
+        <div role="alert">
+          <p>Unable to load ball history.</p>
+          <button className="mt-2 text-emerald-300 underline" onClick={onRetry}>
+            Try again
+          </button>
+        </div>
+      ) : null}
+      {!isPending && !isError && balls.length === 0 ? <p>No deliveries recorded yet.</p> : null}
+      {balls.length > 0 ? (
+        <ol className="space-y-2">
+          {[...balls].reverse().map((ball) => (
+            <li
+              key={ball.id}
+              className="rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-sm font-medium text-slate-100">{deliveryLabel(ball)}</span>
+                <span className="text-xs text-slate-400">#{ball.seq}</span>
+              </div>
+              <p className="mt-1 text-xs text-slate-400">
+                {ball.batter_name} · {ball.bowler_name}
+              </p>
+              {ball.commentary ? (
+                <p className="mt-1 text-sm text-slate-300">{ball.commentary}</p>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </section>
+  );
+}

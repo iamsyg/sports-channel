@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { BallFeed } from '../components/BallFeed';
 import { ScoreboardCard } from '../components/ScoreboardCard';
+import { Link, useParams } from 'react-router-dom';
+import { adaptBallHistoryToScoreboard } from '../lib/scoreboardAdapter';
 import { ApiError } from '../lib/apiClient';
+import { fetchBallHistory } from '../lib/ballApi';
 import { fetchMatch } from '../lib/matchApi';
-import { DEMO_MATCH_ID, demoScoreboardPreview } from '../lib/scoreboardFixture';
 
 export function MatchDetailPage() {
   const { id } = useParams();
@@ -11,6 +13,11 @@ export function MatchDetailPage() {
     queryKey: ['match', id],
     queryFn: () => fetchMatch(id!),
     enabled: Boolean(id),
+  });
+  const history = useQuery({
+    queryKey: ['match', id, 'balls', 0],
+    queryFn: () => fetchBallHistory(match.data!.id, 0),
+    enabled: match.isSuccess,
   });
 
   return (
@@ -52,16 +59,30 @@ export function MatchDetailPage() {
               </p>
             ) : null}
           </article>
-          {match.data.id === DEMO_MATCH_ID ? (
-            <section className="mt-5" aria-label="Scoreboard preview">
-              <p className="mb-2 text-xs text-slate-400">
-                Sample score preview · awaiting live scoreboard data
-              </p>
-              {demoScoreboardPreview.innings.map((innings) => (
-                <ScoreboardCard key={innings.innings_number} innings={innings} />
-              ))}
-            </section>
+          {history.isSuccess &&
+          match.data.current_innings_number !== null &&
+          history.data.balls.some(
+            (ball) => ball.innings_number === match.data.current_innings_number,
+          ) ? (
+            <div className="mt-5">
+              <ScoreboardCard
+                innings={
+                  adaptBallHistoryToScoreboard(
+                    match.data.id,
+                    match.data.current_innings_number,
+                    match.data.overs_per_innings,
+                    history.data.balls,
+                  ).innings[0]
+                }
+              />
+            </div>
           ) : null}
+          <BallFeed
+            balls={history.data?.balls ?? []}
+            isPending={history.isPending}
+            isError={history.isError}
+            onRetry={() => void history.refetch()}
+          />
         </>
       ) : null}
     </section>

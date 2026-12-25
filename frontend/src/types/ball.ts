@@ -1,0 +1,24 @@
+export interface BallEvent {
+  id: string;
+  match_id: string;
+  innings_id: string;
+  innings_number: number;
+  batting_team: string;
+  seq: number;
+  over_number: number;
+  ball_in_over: number;
+  runs_off_bat: number;
+  extra_runs: number;
+  extra_type: 'wide' | 'no_ball' | 'bye' | 'leg_bye' | null;
+  is_legal: boolean;
+  is_wicket: boolean;
+  wicket_type: string | null;
+  batter_name: string;
+  bowler_name: string;
+  commentary: string | null;
+  created_at: string;
+}
+
+export interface BallHistoryResponse {
+  balls: BallEvent[];
+}
