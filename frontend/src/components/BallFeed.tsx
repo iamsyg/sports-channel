@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { BallEvent } from '../types/ball';
 
 function deliveryLabel(ball: BallEvent): string {
@@ -11,7 +12,7 @@ function deliveryLabel(ball: BallEvent): string {
   return `${over} · ${outcome}`;
 }
 
-export function BallFeed({
+export const BallFeed = memo(function BallFeed({
   balls,
   isPending,
   isError,
@@ -79,4 +80,4 @@ export function BallFeed({
       ) : null}
     </section>
   );
-}
+});

@@ -1,6 +1,7 @@
+import { memo } from 'react';
 import type { InningsScore } from '../types/scoreboard';
 
-export function ScoreboardCard({
+export const ScoreboardCard = memo(function ScoreboardCard({
   innings,
   isCurrent = false,
 }: {
@@ -28,4 +29,4 @@ export function ScoreboardCard({
       </dl>
     </article>
   );
-}
+});

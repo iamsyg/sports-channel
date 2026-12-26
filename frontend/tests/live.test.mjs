@@ -19,9 +19,12 @@ new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(
   loaded.exports,
 );
 const {
+  applyLiveBallEvent,
   createMatchLiveUrl,
   getLiveReconnectDelayMs,
+  isLivePongMessage,
   MAX_LIVE_RECONNECT_ATTEMPTS,
+  mergeBallHistory,
   parseLiveBallMessage,
 } = loaded.exports;
 
@@ -81,4 +84,35 @@ test('reconnect delay has jitter and a fixed upper bound', () => {
     getLiveReconnectDelayMs(10, () => 1),
     30_000,
   );
+});
+
+test('recognizes live heartbeat responses', () => {
+  assert.equal(isLivePongMessage('{"type":"pong"}'), true);
+  assert.equal(isLivePongMessage('{"type":"ball"}'), false);
+  assert.equal(isLivePongMessage('{bad json'), false);
+});
+
+test('applies a live ball once and refreshes the authoritative scoreboard', () => {
+  let history = { balls: [{ ...ball, id: 'ball-2', seq: 2 }] };
+  const invalidations = [];
+  const queryClient = {
+    setQueryData(_key, update) {
+      history = update(history);
+    },
+    invalidateQueries(filters) {
+      invalidations.push(filters);
+      return Promise.resolve();
+    },
+  };
+  const message = { type: 'ball', seq: 3, ball };
+
+  applyLiveBallEvent(queryClient, 'match-1', message);
+  applyLiveBallEvent(queryClient, 'match-1', message);
+  history = mergeBallHistory(history, { balls: [{ ...ball, id: 'ball-2', seq: 2 }] });
+
+  assert.deepEqual(
+    history.balls.map((item) => item.seq),
+    [2, 3],
+  );
+  assert.deepEqual(invalidations[0].queryKey, ['match', 'match-1', 'scoreboard']);
 });

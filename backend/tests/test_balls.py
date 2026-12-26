@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import get_settings
@@ -20,13 +19,12 @@ from app.services.live_connection_manager import LiveConnectionManager, live_con
 
 
 @pytest.fixture
-def ball_client(monkeypatch: pytest.MonkeyPatch):
+def ball_client(monkeypatch: pytest.MonkeyPatch, tmp_path):
     monkeypatch.setenv("DATABASE_URL", "sqlite://")
     monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-at-least-32-bytes-long")
     get_settings.cache_clear()
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
+    database_path = (tmp_path / "balls.db").as_posix()
+    engine = create_engine(f"sqlite:///{database_path}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     with factory() as db:
@@ -139,6 +137,34 @@ def test_live_websocket_broadcasts_committed_ball_to_each_match_client(ball_clie
     assert next_written.seq == 2
     assert [first_event["seq"], next_first_event["seq"]] == [1, 2]
     assert latency_seconds < 1.0
+
+
+def test_websocket_ball_contract_matches_rest_history_and_scoreboard(ball_client):
+    client, factory, (match_id, innings_id) = ball_client
+    written = _write(
+        factory,
+        match_id,
+        innings_id,
+        Delivery(batter_runs=4, extra_runs=1, extra_type=ExtraType.NO_BALL),
+    )
+    history = client.get(f"/api/matches/{match_id}/balls?since=0").json()
+    scoreboard = client.get(f"/api/matches/{match_id}/scoreboard").json()
+
+    with client.websocket_connect(f"/ws?matchId={match_id}&since=0") as websocket:
+        event = websocket.receive_json()
+
+    assert event["type"] == "ball"
+    assert event["seq"] == written.seq
+    assert event["ball"] == history["balls"][0]
+    assert scoreboard["innings"][0]["runs"] == 5
+    assert scoreboard["innings"][0]["legal_balls"] == 0
+
+
+def test_websocket_responds_to_heartbeat_ping(ball_client):
+    client, _, (match_id, _) = ball_client
+    with client.websocket_connect(f"/ws?matchId={match_id}&since=0") as websocket:
+        websocket.send_json({"type": "ping"})
+        assert websocket.receive_json() == {"type": "pong"}
 
 
 def test_live_websocket_rejects_unknown_match(ball_client):

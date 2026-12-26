@@ -98,6 +98,7 @@ test('renders persisted innings scores including zero balls and current innings'
   assert.match(html, /0\.0/);
   assert.match(html, /Current/);
   assert.match(html, /DEMO · LIVE/);
+  assert.match(html, /sm:grid-cols-2/);
   assert.match(html, /Waiting for the first simulated delivery/);
   assert.match(html, /No deliveries recorded yet/);
 });

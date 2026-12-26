@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from typing import Annotated
 from uuid import UUID
@@ -74,7 +75,13 @@ async def match_live(
         if not await live_connection_manager.finish_replay(match_id, websocket, replay_events):
             return
         while True:
-            await websocket.receive_text()
+            message = await websocket.receive_text()
+            try:
+                control = json.loads(message)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(control, dict) and control.get("type") == "ping":
+                await websocket.send_json({"type": "pong"})
     except WebSocketDisconnect:
         pass
     finally:

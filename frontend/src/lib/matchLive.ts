@@ -1,5 +1,6 @@
 import { env } from './env';
-import type { BallEvent } from '../types/ball';
+import type { QueryClient } from '@tanstack/react-query';
+import type { BallEvent, BallHistoryResponse } from '../types/ball';
 import type { LiveBallMessage } from '../types/live';
 
 export type LiveConnectionStatus =
@@ -71,6 +72,37 @@ export function parseLiveBallMessage(raw: string, matchId: string): LiveBallMess
   } catch {
     return null;
   }
+}
+
+export function isLivePongMessage(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) && parsed.type === 'pong';
+  } catch {
+    return false;
+  }
+}
+
+export function applyLiveBallEvent(
+  queryClient: QueryClient,
+  matchId: string,
+  message: LiveBallMessage,
+): void {
+  queryClient.setQueryData<BallHistoryResponse>(['match', matchId, 'balls', 0], (current) => {
+    return mergeBallHistory(current, { balls: [message.ball] });
+  });
+  void queryClient.invalidateQueries({ queryKey: ['match', matchId, 'scoreboard'] });
+}
+
+export function mergeBallHistory(
+  current: BallHistoryResponse | undefined,
+  incoming: BallHistoryResponse,
+): BallHistoryResponse {
+  const existing = current?.balls ?? [];
+  const knownSequences = new Set(existing.map((ball) => ball.seq));
+  const newBalls = incoming.balls.filter((ball) => !knownSequences.has(ball.seq));
+  if (current && newBalls.length === 0) return current;
+  return { balls: [...existing, ...newBalls].sort((a, b) => a.seq - b.seq) };
 }
 
 export function createMatchLiveUrl(matchId: string, since: number): string {

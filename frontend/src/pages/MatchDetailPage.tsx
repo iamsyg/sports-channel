@@ -1,35 +1,55 @@
-import { useQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BallFeed } from '../components/BallFeed';
 import { ScoreboardCard } from '../components/ScoreboardCard';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError } from '../lib/apiClient';
 import { fetchBallHistory } from '../lib/ballApi';
 import { fetchMatch } from '../lib/matchApi';
+import { mergeBallHistory } from '../lib/matchLive';
 import { fetchScoreboard } from '../lib/scoreboardApi';
 import { useMatchLive } from '../hooks/useMatchLive';
+import type { BallHistoryResponse } from '../types/ball';
+
+const EMPTY_BALLS: BallHistoryResponse['balls'] = [];
 
 export function MatchDetailPage() {
   const { id } = useParams();
+  const queryClient = useQueryClient();
   const match = useQuery({
     queryKey: ['match', id],
     queryFn: () => fetchMatch(id!),
     enabled: Boolean(id),
   });
+  const historyQueryKey = ['match', id, 'balls', 0] as const;
+  const initialHistory = queryClient.getQueryData<BallHistoryResponse>(historyQueryKey);
+  const currentSeq = initialHistory?.balls[initialHistory.balls.length - 1]?.seq ?? 0;
+  const live = useMatchLive(
+    match.data?.id ?? '',
+    match.isSuccess && initialHistory !== undefined,
+    currentSeq,
+  );
   const history = useQuery({
-    queryKey: ['match', id, 'balls', 0],
-    queryFn: () => fetchBallHistory(match.data!.id, 0),
+    queryKey: historyQueryKey,
+    queryFn: async () => {
+      const response = await fetchBallHistory(match.data!.id, 0);
+      return mergeBallHistory(
+        queryClient.getQueryData<BallHistoryResponse>(historyQueryKey),
+        response,
+      );
+    },
     enabled: match.isSuccess,
-    refetchInterval: 3_000,
+    refetchInterval: live.status === 'connected' ? false : 3_000,
   });
   const scoreboard = useQuery({
     queryKey: ['match', id, 'scoreboard'],
     queryFn: () => fetchScoreboard(match.data!.id),
     enabled: match.isSuccess,
-    refetchInterval: 3_000,
+    refetchInterval: live.status === 'connected' ? false : 3_000,
   });
-  const currentSeq = history.data?.balls[history.data.balls.length - 1]?.seq ?? 0;
-  const live = useMatchLive(match.data?.id ?? '', match.isSuccess && history.isSuccess, currentSeq);
   const liveStatusText = live.status.replace('_', ' ');
+  const refetchHistory = history.refetch;
+  const retryHistory = useCallback(() => void refetchHistory(), [refetchHistory]);
 
   return (
     <section>
@@ -88,10 +108,10 @@ export function MatchDetailPage() {
             </div>
           ) : null}
           {scoreboard.isSuccess && scoreboard.data.innings.length > 0 ? (
-            <section className="mt-5 space-y-3" aria-label="Scoreboard">
+            <section className="mt-5 grid gap-3 sm:grid-cols-2" aria-label="Scoreboard">
               {scoreboard.data.innings.map((innings) => (
                 <ScoreboardCard
-                  key={innings.innings_number}
+                  key={`${innings.cycle_number}-${innings.innings_number}`}
                   innings={innings}
                   isCurrent={
                     innings.cycle_number === scoreboard.data.current_cycle_number &&
@@ -102,10 +122,10 @@ export function MatchDetailPage() {
             </section>
           ) : null}
           <BallFeed
-            balls={history.data?.balls ?? []}
+            balls={history.data?.balls ?? EMPTY_BALLS}
             isPending={history.isPending}
             isError={history.isError}
-            onRetry={() => void history.refetch()}
+            onRetry={retryHistory}
             isDemo={match.data.is_demo}
             status={match.data.status}
             lastUpdated={history.data?.balls[history.data.balls.length - 1]?.created_at}

@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  applyLiveBallEvent,
   createMatchLiveUrl,
   getLiveReconnectDelayMs,
+  isLivePongMessage,
   MAX_LIVE_RECONNECT_ATTEMPTS,
   parseLiveBallMessage,
 } from '../lib/matchLive';
 import type { LiveConnectionStatus } from '../lib/matchLive';
-import type { BallHistoryResponse } from '../types/ball';
 
 const SEQUENCE_GAP_CLOSE_CODE = 4001;
 const APPLY_FAILURE_CLOSE_CODE = 4002;
+const HEARTBEAT_TIMEOUT_CLOSE_CODE = 4003;
 const INVALID_EVENT_CLOSE_CODE = 1008;
+const HEARTBEAT_INTERVAL_MS = 15_000;
+const HEARTBEAT_TIMEOUT_MS = 5_000;
 
 export function useMatchLive(matchId: string, enabled: boolean, initialSeq: number) {
   const queryClient = useQueryClient();
@@ -33,8 +37,17 @@ export function useMatchLive(matchId: string, enabled: boolean, initialSeq: numb
 
     let activeSocket: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    let pongTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectAttempts = 0;
     let disposed = false;
+
+    function stopHeartbeat() {
+      if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
+      if (pongTimer !== null) clearTimeout(pongTimer);
+      heartbeatTimer = null;
+      pongTimer = null;
+    }
 
     function scheduleReconnect() {
       if (disposed || reconnectTimer !== null) return;
@@ -66,10 +79,32 @@ export function useMatchLive(matchId: string, enabled: boolean, initialSeq: numb
       activeSocket = socket;
 
       socket.addEventListener('open', () => {
-        if (activeSocket === socket && !disposed) setStatus('connected');
+        if (activeSocket !== socket || disposed) return;
+        setStatus('connected');
+        heartbeatTimer = setInterval(() => {
+          if (activeSocket !== socket || socket.readyState !== WebSocket.OPEN || disposed) return;
+          try {
+            socket.send('{"type":"ping"}');
+          } catch {
+            socket.close();
+            return;
+          }
+          if (pongTimer !== null) clearTimeout(pongTimer);
+          pongTimer = setTimeout(() => {
+            pongTimer = null;
+            if (activeSocket === socket && !disposed) {
+              socket.close(HEARTBEAT_TIMEOUT_CLOSE_CODE, 'Heartbeat timed out');
+            }
+          }, HEARTBEAT_TIMEOUT_MS);
+        }, HEARTBEAT_INTERVAL_MS);
       });
       socket.addEventListener('message', (event: MessageEvent<unknown>) => {
         if (activeSocket !== socket || disposed || typeof event.data !== 'string') return;
+        if (isLivePongMessage(event.data)) {
+          if (pongTimer !== null) clearTimeout(pongTimer);
+          pongTimer = null;
+          return;
+        }
 
         const message = parseLiveBallMessage(event.data, matchId);
         if (!message) {
@@ -85,23 +120,16 @@ export function useMatchLive(matchId: string, enabled: boolean, initialSeq: numb
         }
 
         try {
-          queryClient.setQueryData<BallHistoryResponse>(
-            ['match', matchId, 'balls', 0],
-            (current) => {
-              const balls = current?.balls ?? [];
-              if (balls.some((ball) => ball.seq === message.seq)) return current;
-              return { balls: [...balls, message.ball].sort((a, b) => a.seq - b.seq) };
-            },
-          );
+          applyLiveBallEvent(queryClient, matchId, message);
           cursorRef.current = { matchId, seq: message.seq };
           setLastProcessedSeq(message.seq);
-          void queryClient.invalidateQueries({ queryKey: ['match', matchId, 'scoreboard'] });
         } catch {
           socket.close(APPLY_FAILURE_CLOSE_CODE, 'Unable to apply ball event');
         }
       });
       socket.addEventListener('close', (event: CloseEvent) => {
         if (activeSocket === socket) activeSocket = null;
+        stopHeartbeat();
         if (disposed) return;
         if (event.code === INVALID_EVENT_CLOSE_CODE) {
           setStatus('disconnected');
@@ -120,6 +148,7 @@ export function useMatchLive(matchId: string, enabled: boolean, initialSeq: numb
     return () => {
       disposed = true;
       if (reconnectTimer !== null) clearTimeout(reconnectTimer);
+      stopHeartbeat();
       activeSocket?.close();
     };
   }, [enabled, matchId, queryClient]);
