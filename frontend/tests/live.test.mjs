@@ -18,7 +18,12 @@ new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(
   loaded,
   loaded.exports,
 );
-const { createMatchLiveUrl, parseLiveBallMessage } = loaded.exports;
+const {
+  createMatchLiveUrl,
+  getLiveReconnectDelayMs,
+  MAX_LIVE_RECONNECT_ATTEMPTS,
+  parseLiveBallMessage,
+} = loaded.exports;
 
 const ball = {
   id: 'ball-1',
@@ -55,9 +60,25 @@ test('parses a valid ball event and rejects malformed or mismatched events', () 
   assert.deepEqual(parseLiveBallMessage(JSON.stringify(event), 'match-1'), event);
   assert.equal(parseLiveBallMessage('{bad json', 'match-1'), null);
   assert.equal(parseLiveBallMessage(JSON.stringify(event), 'other-match'), null);
+  assert.equal(parseLiveBallMessage(JSON.stringify({ ...event, seq: 4 }), 'match-1'), null);
   assert.equal(
-    parseLiveBallMessage(JSON.stringify({ ...event, seq: 4 }), 'match-1'),
+    parseLiveBallMessage(JSON.stringify({ type: 'chat', seq: 3, ball }), 'match-1'),
     null,
   );
-  assert.equal(parseLiveBallMessage(JSON.stringify({ type: 'chat', seq: 3, ball }), 'match-1'), null);
+});
+
+test('reconnect delay has jitter and a fixed upper bound', () => {
+  assert.equal(MAX_LIVE_RECONNECT_ATTEMPTS, 8);
+  assert.equal(
+    getLiveReconnectDelayMs(0, () => 0),
+    500,
+  );
+  assert.equal(
+    getLiveReconnectDelayMs(0, () => 1),
+    1000,
+  );
+  assert.equal(
+    getLiveReconnectDelayMs(10, () => 1),
+    30_000,
+  );
 });

@@ -1,4 +1,5 @@
-from time import perf_counter
+import asyncio
+from time import perf_counter, sleep
 from uuid import uuid4
 
 import pytest
@@ -15,7 +16,7 @@ from app.domain.scoring import Delivery, ExtraType
 from app.main import create_app
 from app.models import Ball, Innings, Match
 from app.services.ball_service import persist_delivery
-from app.services.live_connection_manager import live_connection_manager
+from app.services.live_connection_manager import LiveConnectionManager, live_connection_manager
 
 
 @pytest.fixture
@@ -115,6 +116,7 @@ def test_live_websocket_broadcasts_committed_ball_to_each_match_client(ball_clie
     url = f"/ws?matchId={match_id}&since=0"
 
     with client.websocket_connect(url) as first, client.websocket_connect(url) as second:
+        sleep(0.05)
         started = perf_counter()
         written = _write(factory, match_id, innings_id, Delivery(batter_runs=4))
         with factory() as db:
@@ -145,6 +147,80 @@ def test_live_websocket_rejects_unknown_match(ball_client):
         with client.websocket_connect(f"/ws?matchId={uuid4()}&since=0"):
             pass
     assert error.value.code == 1008
+
+
+def test_websocket_reconnect_replays_missed_balls_and_repeats(ball_client):
+    client, factory, (match_id, innings_id) = ball_client
+    first = _write(factory, match_id, innings_id, Delivery(batter_runs=1))
+
+    with client.websocket_connect(f"/ws?matchId={match_id}&since=0") as first_connection:
+        assert first_connection.receive_json()["seq"] == first.seq
+
+    second = _write(factory, match_id, innings_id, Delivery(batter_runs=2))
+    third = _write(factory, match_id, innings_id, Delivery(batter_runs=3))
+    with client.websocket_connect(f"/ws?matchId={match_id}&since={first.seq}") as second_connection:
+        replay = [second_connection.receive_json(), second_connection.receive_json()]
+    assert [event["seq"] for event in replay] == [second.seq, third.seq]
+
+    fourth = _write(factory, match_id, innings_id, Delivery(batter_runs=4))
+    with client.websocket_connect(f"/ws?matchId={match_id}&since={third.seq}") as third_connection:
+        assert third_connection.receive_json()["seq"] == fourth.seq
+
+
+def test_websocket_rejects_future_replay_cursor(ball_client):
+    client, factory, (match_id, innings_id) = ball_client
+    _write(factory, match_id, innings_id, Delivery())
+
+    with client.websocket_connect(f"/ws?matchId={match_id}&since=2") as websocket:
+        with pytest.raises(WebSocketDisconnect) as error:
+            websocket.receive_json()
+        assert error.value.code == 1008
+
+
+def test_websocket_rejects_negative_replay_cursor(ball_client):
+    client, _, (match_id, _) = ball_client
+    with pytest.raises(WebSocketDisconnect) as error:
+        with client.websocket_connect(f"/ws?matchId={match_id}&since=-1"):
+            pass
+    assert error.value.code == 1008
+
+
+def test_live_event_during_replay_is_sent_after_replay_in_order():
+    manager = LiveConnectionManager()
+    match_id = uuid4()
+
+    class RecordingWebSocket:
+        def __init__(self):
+            self.events = []
+
+        async def accept(self):
+            pass
+
+        async def send_json(self, event):
+            self.events.append(event)
+
+    websocket = RecordingWebSocket()
+
+    async def exercise_handoff():
+        await manager.begin_replay(match_id, websocket, since=0)
+        manager.publish_committed(match_id, {"type": "ball", "seq": 2, "ball": {"seq": 2}})
+        manager.publish_committed(match_id, {"type": "ball", "seq": 3, "ball": {"seq": 3}})
+        await asyncio.sleep(0.01)
+        assert websocket.events == []
+
+        completed = await manager.finish_replay(
+            match_id,
+            websocket,
+            [
+                {"type": "ball", "seq": 1, "ball": {"seq": 1}},
+                {"type": "ball", "seq": 2, "ball": {"seq": 2}},
+            ],
+        )
+        assert completed is True
+        assert [event["seq"] for event in websocket.events] == [1, 2, 3]
+        await manager.disconnect(match_id, websocket)
+
+    asyncio.run(exercise_handoff())
 
 
 def test_live_publish_failure_does_not_undo_committed_ball(ball_client, monkeypatch):

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections import defaultdict
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from fastapi import WebSocket
@@ -8,30 +9,86 @@ from fastapi import WebSocket
 from app.schemas.ball import BallHistoryItem
 
 logger = logging.getLogger(__name__)
+LiveEvent = dict[str, object]
+
+
+@dataclass
+class LiveClient:
+    websocket: WebSocket
+    last_sent_seq: int
+    is_replaying: bool = True
+    buffered_events: dict[int, LiveEvent] = field(default_factory=dict)
 
 
 class LiveConnectionManager:
-    """Tracks match WebSockets and broadcasts committed ball events in-process."""
+    """Tracks match WebSockets and hands replay into the ordered live stream."""
 
     def __init__(self) -> None:
-        self._connections: dict[UUID, set[WebSocket]] = defaultdict(set)
+        self._connections: dict[UUID, dict[WebSocket, LiveClient]] = defaultdict(dict)
+        self._locks: dict[UUID, asyncio.Lock] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._broadcast_tails: dict[UUID, asyncio.Task[None]] = {}
 
-    async def connect(self, match_id: UUID, websocket: WebSocket) -> None:
+    def _lock_for(self, match_id: UUID) -> asyncio.Lock:
+        lock = self._locks.get(match_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[match_id] = lock
+        return lock
+
+    async def begin_replay(
+        self,
+        match_id: UUID,
+        websocket: WebSocket,
+        since: int,
+    ) -> None:
         await websocket.accept()
         self._loop = asyncio.get_running_loop()
-        self._connections[match_id].add(websocket)
+        async with self._lock_for(match_id):
+            self._connections[match_id][websocket] = LiveClient(
+                websocket=websocket,
+                last_sent_seq=since,
+            )
 
-    def disconnect(self, match_id: UUID, websocket: WebSocket) -> None:
+    async def finish_replay(
+        self,
+        match_id: UUID,
+        websocket: WebSocket,
+        replay_events: list[LiveEvent],
+    ) -> bool:
+        async with self._lock_for(match_id):
+            client = self._connections.get(match_id, {}).get(websocket)
+            if client is None:
+                return False
+
+            ordered = {
+                int(event["seq"]): event
+                for event in replay_events
+                if isinstance(event.get("seq"), int) and int(event["seq"]) > client.last_sent_seq
+            }
+            ordered.update(client.buffered_events)
+            succeeded = await self._send_events(client, [ordered[seq] for seq in sorted(ordered)])
+            if not succeeded:
+                self._remove_client(match_id, websocket)
+                return False
+
+            client.buffered_events.clear()
+            client.is_replaying = False
+            return True
+
+    async def disconnect(self, match_id: UUID, websocket: WebSocket) -> None:
+        async with self._lock_for(match_id):
+            self._remove_client(match_id, websocket)
+
+    def _remove_client(self, match_id: UUID, websocket: WebSocket) -> None:
         clients = self._connections.get(match_id)
         if clients is None:
             return
-        clients.discard(websocket)
+        clients.pop(websocket, None)
         if not clients:
             self._connections.pop(match_id, None)
 
-    def publish_committed(self, match_id: UUID, event: dict[str, object]) -> None:
+    def publish_committed(self, match_id: UUID, event: LiveEvent) -> None:
         """Schedule delivery from sync DB callers without blocking their transaction loop."""
         loop = self._loop
         if loop is None or loop.is_closed():
@@ -47,16 +104,21 @@ class LiveConnectionManager:
             {"type": "ball", "seq": ball.seq, "ball": ball.model_dump(mode="json")},
         )
 
-    def _schedule_broadcast(self, match_id: UUID, event: dict[str, object]) -> None:
+    def _schedule_broadcast(self, match_id: UUID, event: LiveEvent) -> None:
         previous = self._broadcast_tails.get(match_id)
         task = asyncio.create_task(self._broadcast_after(previous, match_id, event))
         self._broadcast_tails[match_id] = task
+        task.add_done_callback(lambda completed: self._clear_broadcast_tail(match_id, completed))
+
+    def _clear_broadcast_tail(self, match_id: UUID, task: asyncio.Task[None]) -> None:
+        if self._broadcast_tails.get(match_id) is task:
+            self._broadcast_tails.pop(match_id, None)
 
     async def _broadcast_after(
         self,
         previous: asyncio.Task[None] | None,
         match_id: UUID,
-        event: dict[str, object],
+        event: LiveEvent,
     ) -> None:
         if previous is not None:
             try:
@@ -65,18 +127,42 @@ class LiveConnectionManager:
                 logger.exception("Previous live broadcast failed")
         await self._broadcast(match_id, event)
 
-    async def _broadcast(self, match_id: UUID, event: dict[str, object]) -> None:
-        clients = tuple(self._connections.get(match_id, ()))
-        if not clients:
+    async def _broadcast(self, match_id: UUID, event: LiveEvent) -> None:
+        seq = event.get("seq")
+        if not isinstance(seq, int):
             return
-        results = await asyncio.gather(
-            *(client.send_json(event) for client in clients),
-            return_exceptions=True,
-        )
-        for client, result in zip(clients, results, strict=True):
-            if isinstance(result, BaseException):
-                logger.info("Removing a WebSocket that failed to receive a ball event")
-                self.disconnect(match_id, client)
+
+        async with self._lock_for(match_id):
+            clients = self._connections.get(match_id, {})
+            live_clients: list[LiveClient] = []
+            for client in tuple(clients.values()):
+                if seq <= client.last_sent_seq:
+                    continue
+                if client.is_replaying:
+                    client.buffered_events[seq] = event
+                else:
+                    live_clients.append(client)
+
+            results = await asyncio.gather(
+                *(self._send_events(client, [event]) for client in live_clients),
+                return_exceptions=True,
+            )
+            for client, result in zip(live_clients, results, strict=True):
+                if result is not True:
+                    logger.info("Removing a WebSocket that failed to receive a ball event")
+                    self._remove_client(match_id, client.websocket)
+
+    async def _send_events(self, client: LiveClient, events: list[LiveEvent]) -> bool:
+        for event in events:
+            seq = event.get("seq")
+            if not isinstance(seq, int) or seq <= client.last_sent_seq:
+                continue
+            try:
+                await client.websocket.send_json(event)
+            except Exception:
+                return False
+            client.last_sent_seq = seq
+        return True
 
 
 live_connection_manager = LiveConnectionManager()

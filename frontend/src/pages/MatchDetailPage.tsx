@@ -29,6 +29,7 @@ export function MatchDetailPage() {
   });
   const currentSeq = history.data?.balls[history.data.balls.length - 1]?.seq ?? 0;
   const live = useMatchLive(match.data?.id ?? '', match.isSuccess && history.isSuccess, currentSeq);
+  const liveStatusText = live.status.replace('_', ' ');
 
   return (
     <section>
@@ -68,7 +69,7 @@ export function MatchDetailPage() {
             </p>
           </article>
           <p className="mt-3 text-xs text-slate-400" aria-live="polite">
-            Live delivery: {live.status} · last sequence #{live.lastProcessedSeq}
+            Live delivery: {liveStatusText} · last sequence #{live.lastProcessedSeq}
           </p>
           {scoreboard.isPending ? (
             <p role="status" className="mt-4">

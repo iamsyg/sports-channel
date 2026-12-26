@@ -2,7 +2,18 @@ import { env } from './env';
 import type { BallEvent } from '../types/ball';
 import type { LiveBallMessage } from '../types/live';
 
-export type LiveConnectionStatus = 'connecting' | 'connected' | 'disconnected';
+export type LiveConnectionStatus =
+  'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'retry_exhausted';
+
+export const MAX_LIVE_RECONNECT_ATTEMPTS = 8;
+const INITIAL_RECONNECT_DELAY_MS = 1_000;
+const MAX_RECONNECT_DELAY_MS = 30_000;
+
+export function getLiveReconnectDelayMs(attempt: number, random = Math.random): number {
+  const exponent = Math.min(Math.max(0, Math.floor(attempt)), 5);
+  const ceiling = Math.min(MAX_RECONNECT_DELAY_MS, INITIAL_RECONNECT_DELAY_MS * 2 ** exponent);
+  return Math.floor(ceiling / 2 + random() * (ceiling / 2));
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
