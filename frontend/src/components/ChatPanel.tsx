@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ApiError } from '../lib/apiClient';
@@ -15,16 +15,29 @@ export function ChatPanel({ matchId }: { matchId: string }) {
   const [text, setText] = useState('');
   const [sendState, setSendState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   const [sendError, setSendError] = useState('');
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const successfulSendTimes = useRef<number[]>([]);
+  const isRateLimited = Date.now() < cooldownUntil;
   const history = useQuery({
     queryKey,
     queryFn: () => fetchChatHistory(matchId),
     refetchInterval: 5_000,
   });
 
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) return;
+    const timer = setTimeout(() => {
+      setCooldownUntil(0);
+      setSendState('idle');
+      setSendError('');
+    }, cooldownUntil - Date.now());
+    return () => clearTimeout(timer);
+  }, [cooldownUntil]);
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = text.trim();
-    if (!trimmed || !user || sendState === 'sending') return;
+    if (!trimmed || !user || sendState === 'sending' || isRateLimited) return;
 
     setSendState('sending');
     setSendError('');
@@ -35,10 +48,18 @@ export function ChatPanel({ matchId }: { matchId: string }) {
           .sort((left, right) => left.created_at.localeCompare(right.created_at))
           .slice(-50),
       );
+      const sentAt = Date.now();
+      const recentSends = successfulSendTimes.current.filter((timestamp) => sentAt - timestamp < 10_000);
+      recentSends.push(sentAt);
+      successfulSendTimes.current = recentSends;
+      if (recentSends.length >= 5) setCooldownUntil(recentSends[0] + 10_000);
       setText('');
       setSendState('sent');
     } catch (cause) {
       setSendState('failed');
+      if (cause instanceof ApiError && cause.status === 429) {
+        setCooldownUntil(Date.now() + (cause.retryAfterSeconds ?? 10) * 1000);
+      }
       setSendError(
         cause instanceof ApiError ? cause.message : 'Message could not be sent. Please try again.',
       );
@@ -92,7 +113,7 @@ export function ChatPanel({ matchId }: { matchId: string }) {
               value={text}
               maxLength={MAX_MESSAGE_LENGTH}
               rows={2}
-              disabled={sendState === 'sending'}
+              disabled={sendState === 'sending' || isRateLimited}
               onChange={(event) => {
                 setText(event.target.value);
                 if (sendState === 'sent' || sendState === 'failed') setSendState('idle');
@@ -104,7 +125,7 @@ export function ChatPanel({ matchId }: { matchId: string }) {
               <span className="text-xs text-slate-500">{text.length}/{MAX_MESSAGE_LENGTH}</span>
               <button
                 type="submit"
-                disabled={!text.trim() || sendState === 'sending'}
+                disabled={!text.trim() || sendState === 'sending' || isRateLimited}
                 className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {sendState === 'sending' ? 'Sending…' : 'Send message'}
@@ -112,6 +133,11 @@ export function ChatPanel({ matchId }: { matchId: string }) {
             </div>
             {sendState === 'sent' ? <p className="mt-2 text-sm text-emerald-300" role="status">Message sent.</p> : null}
             {sendState === 'failed' ? <p className="mt-2 text-sm text-rose-300" role="alert">{sendError}</p> : null}
+            {isRateLimited ? (
+              <p className="mt-2 text-sm text-amber-300" role="status">
+                You’ve reached the chat limit. Please wait for the window to reset.
+              </p>
+            ) : null}
           </form>
         ) : (
           <p className="text-sm text-slate-300">

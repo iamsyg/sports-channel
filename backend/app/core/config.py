@@ -25,6 +25,7 @@ class Settings(BaseSettings):
         min_length=1,
         description="PostgreSQL SQLAlchemy connection URL (required).",
     )
+    redis_url: str = Field(default="redis://localhost:6379/0")
     jwt_secret_key: str = Field(
         ...,
         min_length=16,

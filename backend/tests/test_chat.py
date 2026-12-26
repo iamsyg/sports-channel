@@ -14,7 +14,27 @@ from app.db.session import get_db, get_session_factory
 from app.main import create_app
 from app.models.chat_message import ChatMessage
 from app.models.match import Match
+from app.services.chat_rate_limiter import get_redis_client
 from app.services.live_connection_manager import LiveConnectionManager
+
+
+class FakeSlidingWindowRedis:
+    def __init__(self):
+        self.now_ms = 1_000_000
+        self.events: dict[str, list[int]] = {}
+        self.available = True
+
+    def eval(self, _script, number_of_keys, key, limit, window_ms, _member):
+        if not self.available:
+            raise OSError("Redis unavailable")
+        assert number_of_keys == 1
+        events = [event for event in self.events.get(key, []) if event > self.now_ms - window_ms]
+        if len(events) >= limit:
+            self.events[key] = events
+            return [0, events[0] + window_ms - self.now_ms]
+        events.append(self.now_ms)
+        self.events[key] = events
+        return [1, 0]
 
 
 @pytest.fixture
@@ -39,6 +59,7 @@ def chat_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         cursor.close()
 
     factory = sessionmaker(bind=engine, expire_on_commit=False)
+    redis = FakeSlidingWindowRedis()
 
     def override_db():
         with factory() as db:
@@ -47,6 +68,7 @@ def chat_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     app = create_app()
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_session_factory] = lambda: factory
+    app.dependency_overrides[get_redis_client] = lambda: redis
     with TestClient(app) as client:
         fan = client.post(
             "/api/auth/signup",
@@ -57,14 +79,14 @@ def chat_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             db.add(match)
             db.commit()
             match_id = str(match.id)
-        yield client, factory, fan, match_id
+        yield client, factory, fan, match_id, redis
     app.dependency_overrides.clear()
     engine.dispose()
     get_settings.cache_clear()
 
 
 def test_chat_submission_persists_sender_and_history_survives_reload(chat_context):
-    client, factory, fan, match_id = chat_context
+    client, factory, fan, match_id, _ = chat_context
     response = client.post(
         f"/api/matches/{match_id}/chat",
         headers={"Authorization": f"Bearer {fan['token']}"},
@@ -85,7 +107,7 @@ def test_chat_submission_persists_sender_and_history_survives_reload(chat_contex
 
 
 def test_chat_rejects_unauthenticated_empty_and_oversized_messages(chat_context):
-    client, _, fan, match_id = chat_context
+    client, _, fan, match_id, _ = chat_context
     path = f"/api/matches/{match_id}/chat"
     unauthenticated = client.post(path, json={"text": "Hello"})
     empty = client.post(
@@ -104,7 +126,7 @@ def test_chat_rejects_unauthenticated_empty_and_oversized_messages(chat_context)
 
 
 def test_chat_history_limit_is_bounded_and_missing_match_is_not_found(chat_context):
-    client, _, fan, match_id = chat_context
+    client, _, fan, match_id, _ = chat_context
     headers = {"Authorization": f"Bearer {fan['token']}"}
     for text in ["first", "second", "third"]:
         response = client.post(
@@ -127,7 +149,7 @@ def test_chat_history_limit_is_bounded_and_missing_match_is_not_found(chat_conte
 
 
 def test_chat_websocket_broadcasts_committed_message_and_history_restores_it(chat_context):
-    client, _, fan, match_id = chat_context
+    client, _, fan, match_id, _ = chat_context
     headers = {"Authorization": f"Bearer {fan['token']}"}
     with client.websocket_connect(f"/ws?matchId={match_id}&since=0") as websocket:
         sleep(0.03)
@@ -138,6 +160,51 @@ def test_chat_websocket_broadcasts_committed_message_and_history_restores_it(cha
 
     assert event == {"type": "chat", "message": created}
     assert client.get(f"/api/matches/{match_id}/chat").json() == [created]
+
+
+def test_chat_rate_limit_allows_five_then_rejects_sixth_and_is_per_user(chat_context):
+    client, factory, fan, match_id, redis = chat_context
+    path = f"/api/matches/{match_id}/chat"
+    fan_headers = {"Authorization": f"Bearer {fan['token']}"}
+    accepted = [
+        client.post(path, headers=fan_headers, json={"text": f"message {index}"})
+        for index in range(5)
+    ]
+    rejected = client.post(path, headers=fan_headers, json={"text": "sixth message"})
+
+    other_fan = client.post(
+        "/api/auth/signup",
+        json={"name": "Other Fan", "email": "other@example.com", "password": "FanPassword123!"},
+    ).json()
+    other_user_message = client.post(
+        path,
+        headers={"Authorization": f"Bearer {other_fan['token']}"},
+        json={"text": "separate user window"},
+    )
+
+    assert [response.status_code for response in accepted] == [201] * 5
+    assert rejected.status_code == 429
+    assert rejected.headers["retry-after"] == "10"
+    assert other_user_message.status_code == 201
+    with factory() as db:
+        assert db.scalar(select(func.count()).select_from(ChatMessage)) == 6
+
+    redis.now_ms += 10_001
+    after_window = client.post(path, headers=fan_headers, json={"text": "window reset"})
+    assert after_window.status_code == 201
+
+
+def test_chat_rate_limit_fails_closed_when_redis_is_unavailable(chat_context):
+    client, _, fan, match_id, redis = chat_context
+    redis.available = False
+    response = client.post(
+        f"/api/matches/{match_id}/chat",
+        headers={"Authorization": f"Bearer {fan['token']}"},
+        json={"text": "cannot bypass limiter"},
+    )
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "2"
+    assert client.get(f"/api/matches/{match_id}/chat").json() == []
 
 
 def test_chat_broadcast_is_match_scoped_and_failed_client_does_not_block_others():

@@ -4,12 +4,15 @@ import { env } from './env';
 export class ApiError extends Error {
   public readonly status: number;
   public readonly details: unknown;
+  public readonly retryAfterSeconds: number | null;
 
-  constructor(message: string, status: number, details?: unknown) {
+  constructor(message: string, status: number, details?: unknown, retryAfter?: string | null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.details = details;
+    const parsedRetryAfter = retryAfter === null || retryAfter === undefined ? NaN : Number(retryAfter);
+    this.retryAfterSeconds = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : null;
   }
 }
 
@@ -83,7 +86,7 @@ export async function apiRequest<TResponse>(
       typeof payload === 'object' && payload !== null && 'detail' in payload
         ? String((payload as { detail: unknown }).detail)
         : `Request failed with status ${response.status}`;
-    throw new ApiError(message, response.status, payload);
+    throw new ApiError(message, response.status, payload, response.headers.get('Retry-After'));
   }
 
   return payload as TResponse;
