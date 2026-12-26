@@ -2,6 +2,7 @@ export interface BallEvent {
   id: string;
   match_id: string;
   innings_id: string;
+  cycle_number: number;
   innings_number: number;
   batting_team: string;
   seq: number;

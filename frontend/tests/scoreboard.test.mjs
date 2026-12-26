@@ -32,6 +32,7 @@ test('renders persisted innings scores including zero balls and current innings'
   });
   client.setQueryData(['match', 'match-1'], {
     id: 'match-1',
+    is_demo: true,
     title: 'Final T20',
     team_a: 'North',
     team_b: 'South',
@@ -42,9 +43,11 @@ test('renders persisted innings scores including zero balls and current innings'
   client.setQueryData(['match', 'match-1', 'balls', 0], { balls: [] });
   client.setQueryData(['match', 'match-1', 'scoreboard'], {
     match_id: 'match-1',
+    current_cycle_number: 1,
     current_innings_number: 2,
     innings: [
       {
+        cycle_number: 1,
         innings_number: 1,
         batting_team: 'North',
         runs: 3,
@@ -58,6 +61,7 @@ test('renders persisted innings scores including zero balls and current innings'
         is_completed: true,
       },
       {
+        cycle_number: 1,
         innings_number: 2,
         batting_team: 'South',
         runs: 0,
@@ -93,5 +97,63 @@ test('renders persisted innings scores including zero balls and current innings'
   assert.match(html, /0\/0/);
   assert.match(html, /0\.0/);
   assert.match(html, /Current/);
+  assert.match(html, /DEMO · LIVE/);
+  assert.match(html, /Waiting for the first simulated delivery/);
   assert.match(html, /No deliveries recorded yet/);
+});
+
+const ballFeedBuild = await build({
+  entryPoints: ['src/components/BallFeed.tsx'],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  jsx: 'automatic',
+  write: false,
+});
+const ballFeedModule = { exports: {} };
+new Function('require', 'module', 'exports', ballFeedBuild.outputFiles[0].text)(
+  require,
+  ballFeedModule,
+  ballFeedModule.exports,
+);
+const { BallFeed } = ballFeedModule.exports;
+
+test('shows demo live state and last saved delivery time', () => {
+  const html = renderToStaticMarkup(
+    createElement(BallFeed, {
+      balls: [
+        {
+          id: 'ball-1',
+          match_id: 'match-1',
+          innings_id: 'innings-1',
+          cycle_number: 1,
+          innings_number: 1,
+          batting_team: 'North',
+          seq: 1,
+          over_number: 0,
+          ball_in_over: 1,
+          runs_off_bat: 4,
+          extra_runs: 0,
+          extra_type: null,
+          is_legal: true,
+          is_wicket: false,
+          wicket_type: null,
+          batter_name: 'Batter A',
+          bowler_name: 'Bowler B',
+          commentary: 'Four runs',
+          created_at: '2026-12-23T12:00:00Z',
+        },
+      ],
+      isPending: false,
+      isError: false,
+      onRetry: () => {},
+      isDemo: true,
+      status: 'live',
+      lastUpdated: '2026-12-23T12:00:00Z',
+    }),
+  );
+  assert.match(html, /DEMO/);
+  assert.match(html, /LIVE/);
+  assert.match(html, /Last updated at/);
+  assert.match(html, /Four runs/);
 });

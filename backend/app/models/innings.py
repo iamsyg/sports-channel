@@ -22,7 +22,13 @@ if TYPE_CHECKING:
 class Innings(Base, TimestampMixin):
     __tablename__ = "innings"
     __table_args__ = (
-        UniqueConstraint("match_id", "innings_number", name="uq_innings_match_id_innings_number"),
+        UniqueConstraint(
+            "match_id",
+            "cycle_number",
+            "innings_number",
+            name="uq_innings_match_cycle_innings_number",
+        ),
+        CheckConstraint("cycle_number > 0", name="positive_cycle_number"),
         CheckConstraint("innings_number IN (1, 2)", name="valid_innings_number"),
         CheckConstraint("runs >= 0", name="non_negative_runs"),
         CheckConstraint("wickets >= 0 AND wickets <= 10", name="valid_wickets"),
@@ -41,6 +47,9 @@ class Innings(Base, TimestampMixin):
         index=True,
     )
     innings_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    cycle_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
     batting_team: Mapped[str] = mapped_column(String(100), nullable=False)
     bowling_team: Mapped[str] = mapped_column(String(100), nullable=False)
     runs: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

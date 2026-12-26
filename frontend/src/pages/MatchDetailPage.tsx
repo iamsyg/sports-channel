@@ -18,11 +18,13 @@ export function MatchDetailPage() {
     queryKey: ['match', id, 'balls', 0],
     queryFn: () => fetchBallHistory(match.data!.id, 0),
     enabled: match.isSuccess,
+    refetchInterval: 3_000,
   });
   const scoreboard = useQuery({
     queryKey: ['match', id, 'scoreboard'],
     queryFn: () => fetchScoreboard(match.data!.id),
     enabled: match.isSuccess,
+    refetchInterval: 3_000,
   });
 
   return (
@@ -50,7 +52,10 @@ export function MatchDetailPage() {
       {match.isSuccess ? (
         <>
           <article className="mt-4 rounded-xl border border-slate-800 bg-slate-900/60 p-6">
-            <p className="text-xs font-semibold uppercase text-emerald-300">{match.data.status}</p>
+            <p className="text-xs font-semibold uppercase text-emerald-300">
+              {match.data.is_demo ? 'DEMO · ' : ''}
+              {match.data.status}
+            </p>
             <h1 className="mt-2 text-2xl font-semibold text-slate-50">{match.data.title}</h1>
             <p className="mt-2 text-slate-300">
               {match.data.team_a} vs {match.data.team_b}
@@ -81,7 +86,10 @@ export function MatchDetailPage() {
                 <ScoreboardCard
                   key={innings.innings_number}
                   innings={innings}
-                  isCurrent={innings.innings_number === scoreboard.data.current_innings_number}
+                  isCurrent={
+                    innings.cycle_number === scoreboard.data.current_cycle_number &&
+                    innings.innings_number === scoreboard.data.current_innings_number
+                  }
                 />
               ))}
             </section>
@@ -91,6 +99,9 @@ export function MatchDetailPage() {
             isPending={history.isPending}
             isError={history.isError}
             onRetry={() => void history.refetch()}
+            isDemo={match.data.is_demo}
+            status={match.data.status}
+            lastUpdated={history.data?.balls[history.data.balls.length - 1]?.created_at}
           />
         </>
       ) : null}

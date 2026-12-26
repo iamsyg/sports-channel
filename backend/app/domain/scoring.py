@@ -122,6 +122,7 @@ class ScoreState:
 
 
 class InningsScoreSummary(TypedDict):
+    cycle_number: int
     innings_number: int
     batting_team: str
     runs: int
@@ -196,12 +197,16 @@ def to_innings_summary(
     innings_number: int,
     batting_team: str,
     overs_per_innings: int,
+    cycle_number: int = 1,
 ) -> InningsScoreSummary:
     if innings_number not in (1, 2):
         raise ValueError("Innings number must be 1 or 2.")
+    if cycle_number < 1:
+        raise ValueError("Cycle number must be positive.")
     if not batting_team.strip():
         raise ValueError("Batting team is required.")
     return {
+        "cycle_number": cycle_number,
         "innings_number": innings_number,
         "batting_team": batting_team,
         "runs": state.total_runs,

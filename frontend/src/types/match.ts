@@ -1,5 +1,6 @@
 export interface MatchSummary {
   id: string;
+  is_demo: boolean;
   title: string;
   team_a: string;
   team_b: string;

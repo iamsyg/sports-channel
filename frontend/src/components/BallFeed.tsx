@@ -16,17 +16,36 @@ export function BallFeed({
   isPending,
   isError,
   onRetry,
+  isDemo,
+  status,
+  lastUpdated,
 }: {
   balls: BallEvent[];
   isPending: boolean;
   isError: boolean;
   onRetry: () => void;
+  isDemo: boolean;
+  status: string;
+  lastUpdated?: string;
 }) {
   return (
     <section className="mt-5" aria-labelledby="ball-feed-heading">
-      <h2 id="ball-feed-heading" className="mb-3 text-lg font-semibold text-slate-50">
-        Ball by ball
-      </h2>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="ball-feed-heading" className="text-lg font-semibold text-slate-50">
+          Ball by ball
+        </h2>
+        <p className="text-xs text-emerald-300">
+          {isDemo ? 'DEMO · ' : ''}
+          {status.toUpperCase()}
+        </p>
+      </div>
+      <p className="mb-3 text-xs text-slate-400">
+        {lastUpdated
+          ? `Last updated at ${new Date(lastUpdated).toLocaleTimeString()}`
+          : isDemo
+            ? 'Waiting for the first simulated delivery'
+            : 'No deliveries recorded yet'}
+      </p>
       {isPending ? <p role="status">Loading ball history…</p> : null}
       {isError ? (
         <div role="alert">

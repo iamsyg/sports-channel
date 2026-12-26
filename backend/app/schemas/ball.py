@@ -13,6 +13,7 @@ class BallHistoryItem(BaseModel):
     id: UUID
     match_id: UUID
     innings_id: UUID
+    cycle_number: int
     innings_number: int
     batting_team: str
     seq: int
@@ -35,6 +36,7 @@ class BallHistoryItem(BaseModel):
             id=ball.id,
             match_id=ball.match_id,
             innings_id=ball.innings_id,
+            cycle_number=ball.innings.cycle_number,
             innings_number=ball.innings.innings_number,
             batting_team=ball.innings.batting_team,
             seq=ball.seq,

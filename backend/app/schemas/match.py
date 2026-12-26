@@ -8,6 +8,7 @@ class MatchSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    is_demo: bool
     title: str
     team_a: str
     team_b: str

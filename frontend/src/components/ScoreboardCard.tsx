@@ -10,7 +10,7 @@ export function ScoreboardCard({
   return (
     <article className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
       <p className="text-xs font-semibold uppercase tracking-wide text-emerald-300">
-        Innings {innings.innings_number} · {innings.batting_team}
+        Cycle {innings.cycle_number} · Innings {innings.innings_number} · {innings.batting_team}
         {isCurrent ? ' · Current' : ''}
       </p>
       <p className="mt-2 text-3xl font-bold tracking-tight text-slate-50">

@@ -48,7 +48,11 @@ def persist_delivery(
 
         innings = db.scalar(
             select(Innings)
-            .where(Innings.id == innings_id, Innings.match_id == match_id)
+            .where(
+                Innings.id == innings_id,
+                Innings.match_id == match_id,
+                Innings.cycle_number == match.current_cycle_number,
+            )
             .with_for_update()
         )
         if innings is None:

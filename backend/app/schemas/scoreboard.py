@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 
 class InningsScoreResponse(BaseModel):
+    cycle_number: int
     innings_number: int
     batting_team: str
     runs: int
@@ -19,5 +20,6 @@ class InningsScoreResponse(BaseModel):
 
 class ScoreboardResponse(BaseModel):
     match_id: UUID
+    current_cycle_number: int
     current_innings_number: int | None
     innings: list[InningsScoreResponse]

@@ -1,4 +1,5 @@
 export interface InningsScore {
+  cycle_number: number;
   innings_number: number;
   batting_team: string;
   runs: number;
@@ -14,6 +15,7 @@ export interface InningsScore {
 
 export interface ScoreboardResponse {
   match_id: string;
+  current_cycle_number: number;
   current_innings_number: number | null;
   innings: InningsScore[];
 }

@@ -15,25 +15,34 @@ from app.api.scoreboard import scoreboard_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.session import get_session_factory
+from app.services.demo_simulator import demo_simulator
 from app.services.match_service import seed_demo_match
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     logger.info(
         "Starting application",
         extra={"app_name": settings.app_name, "environment": settings.app_env},
     )
+    database_ready = False
     try:
         with get_session_factory()() as db:
             seed_demo_match(db)
+        database_ready = True
     except SQLAlchemyError:
         logger.warning("Demo match seed unavailable; check database and migrations")
-    yield
-    logger.info("Shutting down application")
+
+    if database_ready:
+        await demo_simulator.start(application)
+    try:
+        yield
+    finally:
+        await demo_simulator.stop(application)
+        logger.info("Shutting down application")
 
 
 def create_app() -> FastAPI:

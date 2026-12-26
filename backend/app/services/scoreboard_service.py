@@ -18,10 +18,26 @@ from app.models import Ball, Innings, Match
 def get_scoreboard(db: Session, match: Match) -> dict[str, object]:
     innings = list(
         db.scalars(
-            select(Innings).where(Innings.match_id == match.id).order_by(Innings.innings_number)
+            select(Innings)
+            .where(
+                Innings.match_id == match.id,
+                Innings.cycle_number == match.current_cycle_number,
+            )
+            .order_by(Innings.innings_number)
         )
     )
-    balls = list(db.scalars(select(Ball).where(Ball.match_id == match.id).order_by(Ball.seq.asc())))
+    inning_ids = [inning.id for inning in innings]
+    balls = (
+        list(
+            db.scalars(
+                select(Ball)
+                .where(Ball.match_id == match.id, Ball.innings_id.in_(inning_ids))
+                .order_by(Ball.seq.asc())
+            )
+        )
+        if inning_ids
+        else []
+    )
     states = {inning.id: ScoreState() for inning in innings}
     innings_by_id = {inning.id: inning for inning in innings}
 
@@ -46,6 +62,7 @@ def get_scoreboard(db: Session, match: Match) -> dict[str, object]:
         to_innings_summary(
             states[inning.id],
             innings_number=inning.innings_number,
+            cycle_number=inning.cycle_number,
             batting_team=inning.batting_team,
             overs_per_innings=match.overs_per_innings,
         )
@@ -54,6 +71,7 @@ def get_scoreboard(db: Session, match: Match) -> dict[str, object]:
     response = to_scoreboard_response(str(match.id), summary)
     return {
         "match_id": UUID(response["match_id"]),
+        "current_cycle_number": match.current_cycle_number,
         "current_innings_number": match.current_innings_number,
         "innings": response["innings"],
     }

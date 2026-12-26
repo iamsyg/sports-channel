@@ -20,6 +20,7 @@ class Match(Base, TimestampMixin):
             "current_innings_number IS NULL OR current_innings_number IN (1, 2)",
             name="valid_current_innings_number",
         ),
+        CheckConstraint("current_cycle_number > 0", name="positive_current_cycle_number"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -33,10 +34,13 @@ class Match(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="scheduled")
     overs_per_innings: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
     current_innings_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    current_cycle_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
 
     innings: Mapped[list["Innings"]] = relationship(
         back_populates="match",
-        order_by="Innings.innings_number",
+        order_by="(Innings.cycle_number, Innings.innings_number)",
         cascade="all, delete-orphan",
     )
     balls: Mapped[list["Ball"]] = relationship(
