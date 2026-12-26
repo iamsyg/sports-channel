@@ -15,3 +15,4 @@ class MatchSummary(BaseModel):
     status: Literal["scheduled", "live", "completed"]
     overs_per_innings: int
     current_innings_number: int | None
+    is_paused: bool

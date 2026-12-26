@@ -66,6 +66,25 @@ def test_groq_client_retries_one_transient_server_error():
     assert calls == 2
 
 
+def test_groq_client_does_not_retry_rate_limit_responses():
+    calls = 0
+
+    def handle(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return _completion("", status_code=429)
+
+    client = GroqClient(
+        api_key="test-key",
+        model="test-model",
+        max_retries=2,
+        transport=httpx.MockTransport(handle),
+    )
+    with pytest.raises(GroqClientError, match="rate limit"):
+        client.create_chat_completion([{"role": "user", "content": "test"}])
+    assert calls == 1
+
+
 def test_groq_client_bounds_retries_and_moderation_fails_closed():
     calls = 0
 

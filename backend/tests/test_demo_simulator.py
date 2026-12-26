@@ -231,3 +231,51 @@ def test_running_loop_persists_deliveries_on_cadence(simulator_database) -> None
 
     persisted_count = asyncio.run(run())
     assert persisted_count >= 2
+
+
+def test_paused_match_does_not_persist_a_delivery(simulator_database) -> None:
+    factory = simulator_database
+    with factory() as db:
+        match = db.get(Match, DEMO_MATCH_ID)
+        match.is_paused = True
+        db.commit()
+
+    assert simulate_one_delivery(factory, DeliveryGenerator(seed=8)) is None
+    with factory() as db:
+        assert db.scalar(select(func.count()).select_from(Ball)) == 0
+
+
+def test_simulator_waits_for_commentary_then_applies_five_second_delay() -> None:
+    async def run() -> list[float]:
+        delivered: list[float] = []
+        waits: list[tuple[object, int]] = []
+        event = asyncio.Event()
+
+        async def wait_for_commentary(match_id, ball_seq) -> bool:
+            waits.append((match_id, ball_seq))
+            await event.wait()
+            return True
+
+        def step():
+            delivered.append(time.monotonic())
+            return DEMO_MATCH_ID, len(delivered)
+
+        simulator = DemoSimulator(
+            step,
+            interval_seconds=0.01,
+            wait_for_commentary=wait_for_commentary,
+            post_commentary_delay_seconds=0.05,
+        )
+        owner = object()
+        await simulator.start(owner)
+        await asyncio.sleep(0.03)
+        assert len(waits) == 1
+        event.set()
+        await asyncio.sleep(0.08)
+        await simulator.stop(owner)
+        assert len(delivered) == 2
+        assert delivered[1] - delivered[0] >= 0.05
+        assert waits == [(DEMO_MATCH_ID, 1), (DEMO_MATCH_ID, 2)]
+        return delivered
+
+    asyncio.run(run())

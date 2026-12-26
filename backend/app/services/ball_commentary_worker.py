@@ -6,11 +6,12 @@ from uuid import UUID
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload, sessionmaker
 
-from app.models import Ball, BallCommentary
+from app.models import Ball, BallCommentary, Match
 from app.schemas.ball import BallHistoryItem
 from app.schemas.commentary import BallCommentaryResponse
 from app.services.ball_commentary_service import generate_ball_commentary
 from app.services.live_connection_manager import live_connection_manager
+from app.services.match_service import DEMO_MATCH_ID
 
 logger = logging.getLogger(__name__)
 PendingCommentary = tuple[UUID, int]
@@ -27,12 +28,28 @@ def _reset_generating_commentaries(session_factory: sessionmaker[Session]) -> No
 
 
 def _load_pending_commentaries(
-    session_factory: sessionmaker[Session], limit: int = 16
+    session_factory: sessionmaker[Session], limit: int = 1
 ) -> list[PendingCommentary]:
     with session_factory() as db:
+        latest_demo_seq = db.scalar(
+            select(func.max(Ball.seq)).where(Ball.match_id == DEMO_MATCH_ID)
+        )
+        if latest_demo_seq is not None:
+            db.execute(
+                update(BallCommentary)
+                .where(
+                    BallCommentary.match_id == DEMO_MATCH_ID,
+                    BallCommentary.ball_seq < latest_demo_seq,
+                    BallCommentary.status == "pending",
+                )
+                .values(status="failed", text=None, generated_at=None)
+            )
+            db.commit()
         rows = db.execute(
             select(BallCommentary.match_id, BallCommentary.ball_seq)
+            .join(Match, Match.id == BallCommentary.match_id)
             .where(BallCommentary.status == "pending")
+            .where(Match.is_paused.is_(False))
             .order_by(BallCommentary.created_at, BallCommentary.match_id, BallCommentary.ball_seq)
             .limit(limit)
         )
@@ -53,6 +70,9 @@ def generate_commentary_once(
                 BallCommentary.match_id == match_id,
                 BallCommentary.ball_seq == ball_seq,
                 BallCommentary.status == "pending",
+                select(Match.id)
+                .where(Match.id == match_id, Match.is_paused.is_(False))
+                .exists(),
             )
             .values(status="generating")
         )
@@ -72,6 +92,20 @@ def generate_commentary_once(
             )
             return None
         ball_data = BallHistoryItem.from_ball(ball)
+
+        match = db.get(Match, match_id)
+        if match is None or match.is_paused:
+            db.execute(
+                update(BallCommentary)
+                .where(
+                    BallCommentary.match_id == match_id,
+                    BallCommentary.ball_seq == ball_seq,
+                    BallCommentary.status == "generating",
+                )
+                .values(status="pending")
+            )
+            db.commit()
+            return None
 
     try:
         text = generator(ball_data)
@@ -180,34 +214,26 @@ class BallCommentaryWorker:
         assert self._wake is not None
         session_factory = self._session_factory
         wake = self._wake
-        semaphore = asyncio.Semaphore(4)
-
-        async def process(match_id: UUID, ball_seq: int) -> BallCommentaryResponse | None:
-            async with semaphore:
-                return await asyncio.to_thread(
-                    generate_commentary_once,
-                    session_factory,
-                    match_id,
-                    ball_seq,
-                    self._generator,
-                )
-
         while True:
             wake.clear()
             pending = await asyncio.to_thread(_load_pending_commentaries, session_factory)
             if pending:
-                outcomes = await asyncio.gather(
-                    *(process(match_id, ball_seq) for match_id, ball_seq in pending),
-                    return_exceptions=True,
-                )
-                for outcome in outcomes:
-                    if isinstance(outcome, BallCommentaryResponse):
+                match_id, ball_seq = pending[0]
+                try:
+                    outcome = await asyncio.to_thread(
+                        generate_commentary_once,
+                        session_factory,
+                        match_id,
+                        ball_seq,
+                        self._generator,
+                    )
+                    if outcome is not None:
                         live_connection_manager.publish_commentary(outcome)
-                    elif isinstance(outcome, Exception):
-                        logger.warning(
-                            "Commentary worker item failed",
-                            extra={"error_type": type(outcome).__name__},
-                        )
+                except Exception as error:
+                    logger.warning(
+                        "Commentary worker item failed",
+                        extra={"error_type": type(error).__name__},
+                    )
                 continue
 
             try:

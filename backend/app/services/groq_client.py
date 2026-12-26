@@ -65,7 +65,9 @@ class GroqClient:
                             continue
                         raise GroqClientError("Groq request failed") from exc
 
-                    if response.status_code == 429 or response.status_code >= 500:
+                    if response.status_code == 429:
+                        raise GroqClientError("Groq rate limit reached (HTTP 429)")
+                    if response.status_code >= 500:
                         if attempt < self.max_retries:
                             time.sleep(0.1 * (attempt + 1))
                             continue

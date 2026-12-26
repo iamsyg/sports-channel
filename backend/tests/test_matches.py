@@ -8,10 +8,11 @@ from sqlalchemy.pool import StaticPool
 
 from app import main
 from app.core.config import get_settings
+from app.core.security import create_access_token
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app
-from app.models import Innings, Match
+from app.models import Innings, Match, User
 from app.services.match_service import DEMO_MATCH_ID, seed_demo_match
 
 
@@ -77,6 +78,45 @@ def test_demo_seed_is_idempotent(match_database):
 def test_empty_match_list(match_database):
     client, _ = match_database
     assert client.get("/api/matches").json() == []
+
+
+def test_match_pause_requires_admin_and_persists_state(match_database):
+    client, factory = match_database
+    with factory() as db:
+        seed_demo_match(db)
+        fan = User(
+            email="fan@example.test",
+            display_name="Fan",
+            password_hash="unused",
+            role="fan",
+        )
+        admin = User(
+            email="admin@example.test",
+            display_name="Admin",
+            password_hash="unused",
+            role="admin",
+        )
+        db.add_all([fan, admin])
+        db.commit()
+        fan_token = create_access_token(str(fan.id), "fan")
+        admin_token = create_access_token(str(admin.id), "admin")
+
+    path = f"/api/matches/{DEMO_MATCH_ID}/pause"
+    assert client.patch(path, json={"paused": True}).status_code == 401
+    assert client.patch(
+        path,
+        json={"paused": True},
+        headers={"Authorization": f"Bearer {fan_token}"},
+    ).status_code == 403
+    response = client.patch(
+        path,
+        json={"paused": True},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert response.status_code == 200
+    assert response.json()["is_paused"] is True
+    with factory() as db:
+        assert db.get(Match, DEMO_MATCH_ID).is_paused is True
 
 
 def test_startup_seeds_once(match_database, monkeypatch):

@@ -52,6 +52,8 @@ def persist_delivery(
             raise LookupError("Match not found.")
         if match.status != "live":
             raise ValueError("Cannot record a delivery for a match that is not live.")
+        if match.is_paused:
+            raise ValueError("Cannot record a delivery while the match is paused.")
 
         innings = db.scalar(
             select(Innings)

@@ -1,7 +1,7 @@
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, Integer, String, Uuid
+from sqlalchemy import Boolean, CheckConstraint, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -36,6 +36,9 @@ class Match(Base, TimestampMixin):
     current_innings_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     current_cycle_number: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
+    )
+    is_paused: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
     )
 
     innings: Mapped[list["Innings"]] = relationship(

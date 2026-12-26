@@ -7,4 +7,5 @@ export interface MatchSummary {
   status: 'scheduled' | 'live' | 'completed';
   overs_per_innings: number;
   current_innings_number: number | null;
+  is_paused: boolean;
 }

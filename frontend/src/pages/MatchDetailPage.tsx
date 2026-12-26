@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BallFeed } from '../components/BallFeed';
 import { ScoreboardCard } from '../components/ScoreboardCard';
 import { Link, useParams } from 'react-router-dom';
@@ -12,16 +12,21 @@ import { useMatchLive } from '../hooks/useMatchLive';
 import { PredictionPanel } from '../components/PredictionPanel';
 import { ChatPanel } from '../components/ChatPanel';
 import type { BallHistoryResponse } from '../types/ball';
+import { useOptionalAuth } from '../lib/authContext';
+import { setMatchPaused } from '../lib/matchApi';
+import { AICommentaryPanel } from '../components/AICommentaryPanel';
 
 const EMPTY_BALLS: BallHistoryResponse['balls'] = [];
 
 export function MatchDetailPage() {
   const { id } = useParams();
   const queryClient = useQueryClient();
+  const user = useOptionalAuth()?.user;
   const match = useQuery({
     queryKey: ['match', id],
     queryFn: () => fetchMatch(id!),
     enabled: Boolean(id),
+    refetchInterval: 3_000,
   });
   const historyQueryKey = ['match', id, 'balls', 0] as const;
   const initialHistory = queryClient.getQueryData<BallHistoryResponse>(historyQueryKey);
@@ -52,6 +57,10 @@ export function MatchDetailPage() {
   const liveStatusText = live.status.replace('_', ' ');
   const refetchHistory = history.refetch;
   const retryHistory = useCallback(() => void refetchHistory(), [refetchHistory]);
+  const pauseMatch = useMutation({
+    mutationFn: (paused: boolean) => setMatchPaused(match.data!.id, paused),
+    onSuccess: (updated) => queryClient.setQueryData(['match', id], updated),
+  });
 
   return (
     <section>
@@ -89,6 +98,32 @@ export function MatchDetailPage() {
             <p className="mt-2 text-sm text-slate-400">
               {match.data.overs_per_innings} overs per innings
             </p>
+            {match.data.is_demo ? (
+              <p className="mt-2 text-sm font-medium text-amber-300" aria-live="polite">
+                Match {match.data.is_paused ? 'paused' : 'running'}
+              </p>
+            ) : null}
+            {match.data.is_demo && user?.role === 'admin' ? (
+              <button
+                type="button"
+                className="mt-3 rounded-md bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-60"
+                disabled={pauseMatch.isPending}
+                onClick={() => pauseMatch.mutate(!match.data!.is_paused)}
+              >
+                {pauseMatch.isPending
+                  ? 'Updating…'
+                  : match.data.is_paused
+                    ? 'Resume match'
+                    : 'Pause match'}
+              </button>
+            ) : null}
+            {pauseMatch.isError ? (
+              <p className="mt-2 text-sm text-rose-300" role="alert">
+                {pauseMatch.error instanceof ApiError
+                  ? pauseMatch.error.message
+                  : 'Unable to update match state.'}
+              </p>
+            ) : null}
           </article>
           <p className="mt-3 text-xs text-slate-400" aria-live="polite">
             Live delivery: {liveStatusText} · last sequence #{live.lastProcessedSeq}
@@ -130,6 +165,10 @@ export function MatchDetailPage() {
             <PredictionPanel match={match.data} />
           ) : null}
           <ChatPanel matchId={match.data.id} />
+          <AICommentaryPanel
+            balls={history.data?.balls ?? EMPTY_BALLS}
+            isPaused={match.data.is_paused}
+          />
           <BallFeed
             balls={history.data?.balls ?? EMPTY_BALLS}
             isPending={history.isPending}

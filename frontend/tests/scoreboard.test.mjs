@@ -158,3 +158,55 @@ test('shows demo live state and last saved delivery time', () => {
   assert.match(html, /Last updated at/);
   assert.match(html, /Four runs/);
 });
+
+const commentaryBuild = await build({
+  entryPoints: ['src/components/AICommentaryPanel.tsx'],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  jsx: 'automatic',
+  write: false,
+});
+const commentaryModule = { exports: {} };
+new Function('require', 'module', 'exports', commentaryBuild.outputFiles[0].text)(
+  require,
+  commentaryModule,
+  commentaryModule.exports,
+);
+const { AICommentaryPanel } = commentaryModule.exports;
+
+test('shows a dedicated unavailable state for failed AI commentary', () => {
+  const html = renderToStaticMarkup(
+    createElement(AICommentaryPanel, {
+      balls: [
+        {
+          id: 'ball-1',
+          match_id: 'match-1',
+          innings_id: 'innings-1',
+          cycle_number: 1,
+          innings_number: 1,
+          batting_team: 'North',
+          seq: 1,
+          over_number: 0,
+          ball_in_over: 1,
+          runs_off_bat: 4,
+          extra_runs: 0,
+          extra_type: null,
+          is_legal: true,
+          is_wicket: false,
+          wicket_type: null,
+          batter_name: 'Batter A',
+          bowler_name: 'Bowler B',
+          commentary: null,
+          ai_commentary: null,
+          ai_commentary_status: 'failed',
+          created_at: '2026-12-23T12:00:00Z',
+        },
+      ],
+      isPaused: true,
+    }),
+  );
+  assert.match(html, /AI commentary/);
+  assert.match(html, /provider request failed/);
+  assert.match(html, /admin can resume it/);
+});

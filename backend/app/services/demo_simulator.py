@@ -2,7 +2,7 @@ import asyncio
 import logging
 import random
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from sqlalchemy import select
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.session import get_session_factory
 from app.domain.scoring import Delivery, ExtraType, WicketType
-from app.models import Innings, Match
+from app.models import Ball, BallCommentary, Innings, Match
 from app.services.ball_service import persist_delivery
 from app.services.match_service import DEMO_MATCH_ID
 
@@ -101,13 +101,35 @@ def simulate_one_delivery(
     session_factory: sessionmaker[Session],
     generator: DeliveryGenerator,
     match_id: UUID = DEMO_MATCH_ID,
-) -> None:
+    require_previous_commentary: bool = False,
+) -> tuple[UUID, int] | None:
     with session_factory() as db:
         match = db.scalar(select(Match).where(Match.id == match_id).with_for_update())
         if match is None:
             raise LookupError("Demo match was not found.")
         if match.status != "live":
             raise ValueError("Demo match is not live.")
+        if match.is_paused:
+            return None
+
+        latest_ball = db.scalar(
+            select(Ball)
+            .where(Ball.match_id == match_id)
+            .order_by(Ball.seq.desc())
+            .limit(1)
+        )
+        if latest_ball is not None and require_previous_commentary:
+            latest_commentary = db.scalar(
+                select(BallCommentary).where(
+                    BallCommentary.match_id == match_id,
+                    BallCommentary.ball_seq == latest_ball.seq,
+                )
+            )
+            if latest_commentary is not None and latest_commentary.status != "complete":
+                if latest_commentary.status == "failed":
+                    match.is_paused = True
+                    db.commit()
+                return None
 
         inning = _active_innings(db, match)
         innings_id = inning.id
@@ -115,7 +137,7 @@ def simulate_one_delivery(
         db.commit()
 
     with session_factory() as db:
-        persist_delivery(
+        ball = persist_delivery(
             db,
             match_id=match_id,
             innings_id=innings_id,
@@ -124,16 +146,27 @@ def simulate_one_delivery(
             bowler_name=bowler_name,
             commentary="Demo delivery",
         )
+        return match_id, ball.seq
 
 
 class DemoSimulator:
     """One cancellable delivery loop shared by app lifespans in this process."""
 
-    def __init__(self, step: Callable[[], None], interval_seconds: float = 3.0) -> None:
+    def __init__(
+        self,
+        step: Callable[[], tuple[UUID, int] | None],
+        interval_seconds: float = 3.0,
+        wait_for_commentary: Callable[[UUID, int], Awaitable[bool]] | None = None,
+        post_commentary_delay_seconds: float = 5.0,
+    ) -> None:
         if interval_seconds <= 0:
             raise ValueError("Simulator interval must be positive.")
         self._step = step
         self._interval_seconds = interval_seconds
+        self._wait_for_commentary = wait_for_commentary
+        if post_commentary_delay_seconds < 0:
+            raise ValueError("Post-commentary delay cannot be negative.")
+        self._post_commentary_delay_seconds = post_commentary_delay_seconds
         self._owners: dict[int, object] = {}
         self._task: asyncio.Task[None] | None = None
 
@@ -173,7 +206,7 @@ class DemoSimulator:
                 started = time.monotonic()
                 worker = asyncio.create_task(asyncio.to_thread(self._step))
                 try:
-                    await asyncio.shield(worker)
+                    delivered = await asyncio.shield(worker)
                 except asyncio.CancelledError:
                     try:
                         await worker
@@ -185,13 +218,47 @@ class DemoSimulator:
                         "Demo simulator step failed",
                         extra={"error_type": type(error).__name__},
                     )
+                    delivered = None
+                if delivered is not None and self._wait_for_commentary is not None:
+                    match_id, ball_seq = delivered
+                    await self._wait_for_commentary(match_id, ball_seq)
+                    await asyncio.sleep(self._post_commentary_delay_seconds)
+                    continue
                 elapsed = time.monotonic() - started
                 await asyncio.sleep(max(0.0, self._interval_seconds - elapsed))
         except asyncio.CancelledError:
             raise
 
 
+async def _wait_for_commentary(match_id: UUID, ball_seq: int) -> bool:
+    factory = get_session_factory()
+    while True:
+        with factory() as db:
+            match = db.get(Match, match_id)
+            commentary = db.scalar(
+                select(BallCommentary).where(
+                    BallCommentary.match_id == match_id,
+                    BallCommentary.ball_seq == ball_seq,
+                )
+            )
+            if match is None:
+                return False
+            if not match.is_paused and commentary is not None and commentary.status == "complete":
+                return True
+            if (
+                not match.is_paused
+                and commentary is not None
+                and commentary.status == "failed"
+            ):
+                match.is_paused = True
+                db.commit()
+        await asyncio.sleep(0.2)
+
+
 _generator = DeliveryGenerator()
 demo_simulator = DemoSimulator(
-    step=lambda: simulate_one_delivery(get_session_factory(), _generator)
+    step=lambda: simulate_one_delivery(
+        get_session_factory(), _generator, require_previous_commentary=True
+    ),
+    wait_for_commentary=_wait_for_commentary,
 )

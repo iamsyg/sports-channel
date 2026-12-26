@@ -10,9 +10,14 @@ from app.db.base import Base
 from app.domain.scoring import Delivery
 from app.models import Ball, BallCommentary, Innings, Match
 from app.schemas.ball import BallHistoryItem
-from app.services.ball_commentary_worker import BallCommentaryWorker, generate_commentary_once
+from app.services.ball_commentary_worker import (
+    BallCommentaryWorker,
+    _load_pending_commentaries,
+    generate_commentary_once,
+)
 from app.services.ball_service import persist_delivery
 from app.services.live_connection_manager import live_connection_manager
+from app.services.match_service import DEMO_MATCH_ID
 
 
 def commentary_context():
@@ -185,5 +190,45 @@ def test_ball_history_exposes_commentary_state_for_page_reload():
             item = BallHistoryItem.from_ball(stored)
         assert item.ai_commentary is None
         assert item.ai_commentary_status == "pending"
+    finally:
+        engine.dispose()
+
+
+def test_demo_worker_skips_stale_backlog_and_keeps_only_latest_ball_pending():
+    engine, factory, _match_id, _innings_id = commentary_context()
+    try:
+        with factory() as db:
+            match = Match(
+                id=DEMO_MATCH_ID,
+                title="Demo",
+                team_a="North",
+                team_b="South",
+                status="live",
+                overs_per_innings=20,
+                current_innings_number=1,
+            )
+            innings = Innings(
+                match_id=DEMO_MATCH_ID,
+                innings_number=1,
+                batting_team="North",
+                bowling_team="South",
+            )
+            db.add_all([match, innings])
+            db.commit()
+            innings_id = innings.id
+
+        for _ in range(3):
+            add_ball(factory, DEMO_MATCH_ID, innings_id)
+
+        assert _load_pending_commentaries(factory) == [(DEMO_MATCH_ID, 3)]
+        with factory() as db:
+            rows = list(
+                db.scalars(
+                    select(BallCommentary)
+                    .where(BallCommentary.match_id == DEMO_MATCH_ID)
+                    .order_by(BallCommentary.ball_seq)
+                )
+            )
+            assert [row.status for row in rows] == ["failed", "failed", "pending"]
     finally:
         engine.dispose()
