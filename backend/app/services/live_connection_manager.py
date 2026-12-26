@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -8,9 +9,13 @@ from fastapi import WebSocket
 
 from app.schemas.ball import BallHistoryItem
 from app.schemas.commentary import BallCommentaryResponse
+from app.services.runtime_metrics import runtime_metrics
 
 logger = logging.getLogger(__name__)
 LiveEvent = dict[str, object]
+WEBSOCKET_SEND_TIMEOUT_SECONDS = 5.0
+MAX_BUFFERED_BALL_EVENTS = 512
+MAX_BUFFERED_AUX_EVENTS = 256
 
 
 @dataclass
@@ -39,6 +44,10 @@ class LiveConnectionManager:
             self._locks[match_id] = lock
         return lock
 
+    @property
+    def connection_count(self) -> int:
+        return sum(len(clients) for clients in self._connections.values())
+
     async def begin_replay(
         self,
         match_id: UUID,
@@ -52,6 +61,7 @@ class LiveConnectionManager:
                 websocket=websocket,
                 last_sent_seq=since,
             )
+            runtime_metrics.set_live_connections(self.connection_count)
 
     async def finish_replay(
         self,
@@ -75,6 +85,7 @@ class LiveConnectionManager:
                 + client.buffered_chat_events
                 + client.buffered_commentary_events
             )
+            runtime_metrics.record_replay(len(events))
             succeeded = await self._send_events(client, events)
             if not succeeded:
                 self._remove_client(match_id, websocket)
@@ -95,8 +106,20 @@ class LiveConnectionManager:
         if clients is None:
             return
         clients.pop(websocket, None)
+        runtime_metrics.set_live_connections(self.connection_count)
         if not clients:
             self._connections.pop(match_id, None)
+
+    def _evict_overloaded_client(self, match_id: UUID, client: LiveClient) -> None:
+        self._remove_client(match_id, client.websocket)
+        asyncio.create_task(self._close_overloaded(client.websocket))
+
+    @staticmethod
+    async def _close_overloaded(websocket: WebSocket) -> None:
+        try:
+            await websocket.close(code=1013, reason="Live replay buffer exceeded capacity")
+        except Exception:
+            pass
 
     def publish_committed(self, match_id: UUID, event: LiveEvent) -> None:
         """Schedule delivery from sync DB callers without blocking their transaction loop."""
@@ -152,12 +175,16 @@ class LiveConnectionManager:
         match_id: UUID,
         event: LiveEvent,
     ) -> None:
+        started = time.perf_counter()
         if previous is not None:
             try:
                 await previous
             except Exception:
                 logger.exception("Previous live broadcast failed")
-        await self._broadcast(match_id, event)
+        try:
+            await self._broadcast(match_id, event)
+        finally:
+            runtime_metrics.record_broadcast((time.perf_counter() - started) * 1000)
 
     async def _broadcast(self, match_id: UUID, event: LiveEvent) -> None:
         if event.get("type") == "chat":
@@ -178,7 +205,13 @@ class LiveConnectionManager:
                 if seq <= client.last_sent_seq:
                     continue
                 if client.is_replaying:
-                    client.buffered_events[seq] = event
+                    if (
+                        seq not in client.buffered_events
+                        and len(client.buffered_events) >= MAX_BUFFERED_BALL_EVENTS
+                    ):
+                        self._evict_overloaded_client(match_id, client)
+                    else:
+                        client.buffered_events[seq] = event
                 else:
                     live_clients.append(client)
 
@@ -197,7 +230,10 @@ class LiveConnectionManager:
             live_clients: list[LiveClient] = []
             for client in tuple(clients.values()):
                 if client.is_replaying:
-                    client.buffered_chat_events.append(event)
+                    if len(client.buffered_chat_events) >= MAX_BUFFERED_AUX_EVENTS:
+                        self._evict_overloaded_client(match_id, client)
+                    else:
+                        client.buffered_chat_events.append(event)
                 else:
                     live_clients.append(client)
 
@@ -212,7 +248,9 @@ class LiveConnectionManager:
 
     async def _send_chat_event(self, client: LiveClient, event: LiveEvent) -> bool:
         try:
-            await client.websocket.send_json(event)
+            await asyncio.wait_for(
+                client.websocket.send_json(event), timeout=WEBSOCKET_SEND_TIMEOUT_SECONDS
+            )
             return True
         except Exception:
             return False
@@ -223,7 +261,10 @@ class LiveConnectionManager:
             live_clients: list[LiveClient] = []
             for client in tuple(clients.values()):
                 if client.is_replaying:
-                    client.buffered_commentary_events.append(event)
+                    if len(client.buffered_commentary_events) >= MAX_BUFFERED_AUX_EVENTS:
+                        self._evict_overloaded_client(match_id, client)
+                    else:
+                        client.buffered_commentary_events.append(event)
                 else:
                     live_clients.append(client)
 
@@ -238,7 +279,9 @@ class LiveConnectionManager:
 
     async def _send_commentary_event(self, client: LiveClient, event: LiveEvent) -> bool:
         try:
-            await client.websocket.send_json(event)
+            await asyncio.wait_for(
+                client.websocket.send_json(event), timeout=WEBSOCKET_SEND_TIMEOUT_SECONDS
+            )
             return True
         except Exception:
             return False
@@ -257,7 +300,9 @@ class LiveConnectionManager:
             if not isinstance(seq, int) or seq <= client.last_sent_seq:
                 continue
             try:
-                await client.websocket.send_json(event)
+                await asyncio.wait_for(
+                    client.websocket.send_json(event), timeout=WEBSOCKET_SEND_TIMEOUT_SECONDS
+                )
             except Exception:
                 return False
             client.last_sent_seq = seq

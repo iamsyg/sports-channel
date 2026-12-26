@@ -13,6 +13,7 @@ from app.domain.scoring import Delivery, ExtraType, WicketType
 from app.models import Ball, BallCommentary, Innings, Match
 from app.services.ball_service import persist_delivery
 from app.services.match_service import DEMO_MATCH_ID
+from app.services.runtime_metrics import runtime_metrics
 
 logger = logging.getLogger(__name__)
 
@@ -113,10 +114,7 @@ def simulate_one_delivery(
             return None
 
         latest_ball = db.scalar(
-            select(Ball)
-            .where(Ball.match_id == match_id)
-            .order_by(Ball.seq.desc())
-            .limit(1)
+            select(Ball).where(Ball.match_id == match_id).order_by(Ball.seq.desc()).limit(1)
         )
         if latest_ball is not None and require_previous_commentary:
             latest_commentary = db.scalar(
@@ -201,9 +199,11 @@ class DemoSimulator:
                 self._task = None
 
     async def _run(self) -> None:
+        next_due = time.monotonic()
         try:
             while True:
                 started = time.monotonic()
+                runtime_metrics.record_simulator_lag(max(0.0, started - next_due) * 1000)
                 worker = asyncio.create_task(asyncio.to_thread(self._step))
                 try:
                     delivered = await asyncio.shield(worker)
@@ -223,9 +223,11 @@ class DemoSimulator:
                     match_id, ball_seq = delivered
                     await self._wait_for_commentary(match_id, ball_seq)
                     await asyncio.sleep(self._post_commentary_delay_seconds)
+                    next_due = time.monotonic()
                     continue
                 elapsed = time.monotonic() - started
                 await asyncio.sleep(max(0.0, self._interval_seconds - elapsed))
+                next_due = started + self._interval_seconds
         except asyncio.CancelledError:
             raise
 
@@ -245,11 +247,7 @@ async def _wait_for_commentary(match_id: UUID, ball_seq: int) -> bool:
                 return False
             if not match.is_paused and commentary is not None and commentary.status == "complete":
                 return True
-            if (
-                not match.is_paused
-                and commentary is not None
-                and commentary.status == "failed"
-            ):
+            if not match.is_paused and commentary is not None and commentary.status == "failed":
                 match.is_paused = True
                 db.commit()
         await asyncio.sleep(0.2)

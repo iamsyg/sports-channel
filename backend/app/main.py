@@ -1,6 +1,9 @@
 import logging
+import re
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,7 +22,7 @@ from app.api.router import api_router
 from app.api.scoreboard import scoreboard_router
 from app.api.simulation import simulation_router
 from app.core.config import get_settings
-from app.core.logging import configure_logging
+from app.core.logging import configure_logging, request_id_context
 from app.db.session import get_session_factory
 from app.services.ball_commentary_worker import ball_commentary_worker
 from app.services.demo_simulator import demo_simulator
@@ -63,6 +66,31 @@ def create_app() -> FastAPI:
         version="0.1.0",
         lifespan=lifespan,
     )
+
+    @application.middleware("http")
+    async def correlate_request(request, call_next):
+        supplied_id = request.headers.get("X-Request-ID", "")
+        request_id = (
+            supplied_id if re.fullmatch(r"[A-Za-z0-9._-]{1,64}", supplied_id) else uuid4().hex
+        )
+        token = request_id_context.set(request_id)
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = request_id
+            logger.info(
+                "HTTP request completed",
+                extra={
+                    "request_id": request_id,
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status_code": response.status_code,
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                },
+            )
+            return response
+        finally:
+            request_id_context.reset(token)
 
     application.add_middleware(
         CORSMiddleware,

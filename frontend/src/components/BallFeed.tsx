@@ -29,6 +29,8 @@ export const BallFeed = memo(function BallFeed({
   status: string;
   lastUpdated?: string;
 }) {
+  const recentBalls = balls.slice(-50).reverse();
+
   return (
     <section className="mt-5" aria-labelledby="ball-feed-heading">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -59,7 +61,7 @@ export const BallFeed = memo(function BallFeed({
       {!isPending && !isError && balls.length === 0 ? <p>No deliveries recorded yet.</p> : null}
       {balls.length > 0 ? (
         <ol className="space-y-2">
-          {[...balls].reverse().map((ball) => (
+          {recentBalls.map((ball) => (
             <li
               key={ball.id}
               className="rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-3"

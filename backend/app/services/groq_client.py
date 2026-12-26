@@ -4,6 +4,8 @@ from typing import Any
 
 import httpx
 
+from app.services.runtime_metrics import runtime_metrics
+
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
@@ -34,6 +36,18 @@ class GroqClient:
         self.transport = transport
 
     def create_chat_completion(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        response_format: dict[str, Any] | None = None,
+    ) -> str:
+        started = time.perf_counter()
+        try:
+            return self._create_chat_completion(messages, response_format=response_format)
+        finally:
+            runtime_metrics.record_ai_call((time.perf_counter() - started) * 1000)
+
+    def _create_chat_completion(
         self,
         messages: Sequence[dict[str, str]],
         *,

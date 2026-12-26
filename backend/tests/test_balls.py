@@ -262,6 +262,61 @@ def test_live_publish_failure_does_not_undo_committed_ball(ball_client, monkeypa
         assert db.get(Ball, written.id) is not None
 
 
+def test_replay_buffer_evicts_slow_client(monkeypatch):
+    import app.services.live_connection_manager as manager_module
+
+    match_id = uuid4()
+    manager = LiveConnectionManager()
+    monkeypatch.setattr(manager_module, "MAX_BUFFERED_BALL_EVENTS", 2)
+
+    class SlowWebSocket:
+        close_code = None
+
+        async def accept(self):
+            return None
+
+        async def close(self, code, reason):
+            self.close_code = code
+
+    websocket = SlowWebSocket()
+
+    async def exercise():
+        await manager.begin_replay(match_id, websocket, since=0)
+        await manager._broadcast(match_id, {"type": "ball", "seq": 1})
+        await manager._broadcast(match_id, {"type": "ball", "seq": 2})
+        await manager._broadcast(match_id, {"type": "ball", "seq": 3})
+        await asyncio.sleep(0)
+        assert manager.connection_count == 0
+        assert websocket.close_code == 1013
+
+    asyncio.run(exercise())
+
+
+def test_websocket_send_timeout_removes_unresponsive_client(monkeypatch):
+    import app.services.live_connection_manager as manager_module
+
+    match_id = uuid4()
+    manager = LiveConnectionManager()
+    monkeypatch.setattr(manager_module, "WEBSOCKET_SEND_TIMEOUT_SECONDS", 0.01)
+
+    class HungWebSocket:
+        async def accept(self):
+            return None
+
+        async def send_json(self, _event):
+            await asyncio.sleep(1)
+
+    websocket = HungWebSocket()
+
+    async def exercise():
+        await manager.begin_replay(match_id, websocket, since=0)
+        completed = await manager.finish_replay(match_id, websocket, [{"type": "ball", "seq": 1}])
+        assert completed is False
+        assert manager.connection_count == 0
+
+    asyncio.run(exercise())
+
+
 def test_ball_and_innings_totals_commit_together(ball_client):
     _, factory, (match_id, innings_id) = ball_client
     _write(factory, match_id, innings_id, Delivery(batter_runs=4))

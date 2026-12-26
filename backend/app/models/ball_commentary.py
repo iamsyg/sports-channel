@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
+    Index,
     Integer,
     String,
     Text,
@@ -25,14 +26,20 @@ class BallCommentary(Base):
     __tablename__ = "ball_commentaries"
     __table_args__ = (
         UniqueConstraint("match_id", "ball_seq", name="uq_ball_commentaries_match_seq"),
+        Index(
+            "ix_ball_commentaries_status_created_match",
+            "status",
+            "created_at",
+            "match_id",
+            "ball_seq",
+        ),
         CheckConstraint("ball_seq > 0", name="positive_ball_seq"),
         CheckConstraint(
             "status IN ('pending', 'generating', 'complete', 'failed')",
             name="valid_status",
         ),
         CheckConstraint(
-            "(status = 'complete' AND text IS NOT NULL) OR "
-            "(status != 'complete' AND text IS NULL)",
+            "(status = 'complete' AND text IS NOT NULL) OR (status != 'complete' AND text IS NULL)",
             name="valid_text_for_status",
         ),
         ForeignKeyConstraint(

@@ -57,6 +57,13 @@ export function MatchDetailPage() {
     refetchInterval: live.status === 'connected' ? false : 3_000,
   });
   const liveStatusText = live.status.replace('_', ' ');
+  const latestBallAt = history.data?.balls[history.data.balls.length - 1]?.created_at;
+  const isFeedStale = Boolean(
+    latestBallAt &&
+      match.data?.status === 'live' &&
+      !match.data.is_paused &&
+      Date.now() - new Date(latestBallAt).getTime() > 30_000,
+  );
   const refetchHistory = history.refetch;
   const retryHistory = useCallback(() => void refetchHistory(), [refetchHistory]);
   const pauseMatch = useMutation({
@@ -158,6 +165,11 @@ export function MatchDetailPage() {
           <p className="mt-3 text-xs text-slate-400" aria-live="polite">
             Live delivery: {liveStatusText} · last sequence #{live.lastProcessedSeq}
           </p>
+          {isFeedStale ? (
+            <p className="mt-1 text-xs text-amber-300" role="status">
+              No new delivery has arrived for over 30 seconds. Live data may be delayed.
+            </p>
+          ) : null}
           <a href="#match-chat" className="mt-3 inline-block text-sm text-emerald-300 underline">
             Jump to fan chat
           </a>
