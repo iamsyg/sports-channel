@@ -16,6 +16,7 @@ import { useOptionalAuth } from '../lib/authContext';
 import { setMatchPaused } from '../lib/matchApi';
 import { AICommentaryPanel } from '../components/AICommentaryPanel';
 import { AskMatchPanel } from '../components/AskMatchPanel';
+import { requestSimulation } from '../lib/simulationApi';
 
 const EMPTY_BALLS: BallHistoryResponse['balls'] = [];
 
@@ -62,6 +63,12 @@ export function MatchDetailPage() {
     mutationFn: (paused: boolean) => setMatchPaused(match.data!.id, paused),
     onSuccess: (updated) => queryClient.setQueryData(['match', id], updated),
   });
+  const simulateMatch = useMutation({
+    mutationFn: () => requestSimulation(match.data!.id),
+    onSuccess: () => {
+      void match.refetch();
+    },
+  });
 
   return (
     <section>
@@ -105,24 +112,46 @@ export function MatchDetailPage() {
               </p>
             ) : null}
             {match.data.is_demo && user?.role === 'admin' ? (
-              <button
-                type="button"
-                className="mt-3 rounded-md bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-60"
-                disabled={pauseMatch.isPending}
-                onClick={() => pauseMatch.mutate(!match.data!.is_paused)}
-              >
-                {pauseMatch.isPending
-                  ? 'Updating…'
-                  : match.data.is_paused
-                    ? 'Resume match'
-                    : 'Pause match'}
-              </button>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="rounded-md bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-60"
+                  disabled={pauseMatch.isPending || simulateMatch.isPending}
+                  onClick={() => pauseMatch.mutate(!match.data!.is_paused)}
+                >
+                  {pauseMatch.isPending
+                    ? 'Updating…'
+                    : match.data.is_paused
+                      ? 'Resume match'
+                      : 'Pause match'}
+                </button>
+                <button
+                  type="button"
+                  className="rounded-md border border-emerald-700 px-4 py-2 text-sm font-semibold text-emerald-200 disabled:opacity-60"
+                  disabled={pauseMatch.isPending || simulateMatch.isPending}
+                  onClick={() => simulateMatch.mutate()}
+                >
+                  {simulateMatch.isPending ? 'Starting…' : 'Ensure simulation is running'}
+                </button>
+              </div>
             ) : null}
             {pauseMatch.isError ? (
               <p className="mt-2 text-sm text-rose-300" role="alert">
                 {pauseMatch.error instanceof ApiError
                   ? pauseMatch.error.message
                   : 'Unable to update match state.'}
+              </p>
+            ) : null}
+            {simulateMatch.isSuccess ? (
+              <p className="mt-2 text-sm text-emerald-300" role="status">
+                Simulation is running.
+              </p>
+            ) : null}
+            {simulateMatch.isError ? (
+              <p className="mt-2 text-sm text-rose-300" role="alert">
+                {simulateMatch.error instanceof ApiError
+                  ? simulateMatch.error.message
+                  : 'Unable to start the simulation.'}
               </p>
             ) : null}
           </article>

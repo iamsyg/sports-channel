@@ -17,6 +17,7 @@ from app.api.matches import matches_router
 from app.api.predictions import predictions_router
 from app.api.router import api_router
 from app.api.scoreboard import scoreboard_router
+from app.api.simulation import simulation_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.session import get_session_factory
@@ -73,6 +74,7 @@ def create_app() -> FastAPI:
 
     application.include_router(scoreboard_router)
     application.include_router(ask_match_router)
+    application.include_router(simulation_router)
     application.include_router(balls_router)
     application.include_router(chat_router)
     application.include_router(matches_router)
