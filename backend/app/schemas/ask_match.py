@@ -30,3 +30,7 @@ class AskMatchDataResponse(BaseModel):
     intent: AskMatchIntent | None
     facts: list[AskMatchFact]
     reason: str | None = None
+
+
+class AskMatchAnswerResponse(BaseModel):
+    answer: str

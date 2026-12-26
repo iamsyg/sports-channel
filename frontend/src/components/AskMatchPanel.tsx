@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { ApiError } from '../lib/apiClient';
-import { askMatchData } from '../lib/askMatchApi';
-import type { AskMatchDataResponse } from '../types/askMatch';
+import { askMatchQuestion } from '../lib/askMatchApi';
 
 const EXAMPLE_QUESTIONS = [
   'Who is the top scorer?',
@@ -13,7 +12,7 @@ const EXAMPLE_QUESTIONS = [
 
 export function AskMatchPanel({ matchId }: { matchId: string }) {
   const [question, setQuestion] = useState('');
-  const [result, setResult] = useState<AskMatchDataResponse | null>(null);
+  const [answer, setAnswer] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -24,9 +23,10 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
 
     setIsLoading(true);
     setError('');
-    setResult(null);
+    setAnswer('');
     try {
-      setResult(await askMatchData(matchId, trimmedQuestion));
+      const result = await askMatchQuestion(matchId, trimmedQuestion);
+      setAnswer(result.answer);
     } catch (cause) {
       setError(
         cause instanceof ApiError
@@ -58,7 +58,7 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
             disabled={isLoading}
             onClick={() => {
               setQuestion(example);
-              setResult(null);
+              setAnswer('');
               setError('');
             }}
             className="rounded-full border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:border-emerald-500 hover:text-emerald-200 disabled:opacity-50"
@@ -77,7 +77,7 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
           value={question}
           onChange={(event) => {
             setQuestion(event.target.value);
-            setResult(null);
+            setAnswer('');
             setError('');
           }}
           maxLength={300}
@@ -100,7 +100,7 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
 
       {isLoading ? (
         <p className="mt-3 text-sm text-slate-400" role="status">
-          Looking up recorded match data…
+          Checking recorded match data and preparing an answer…
         </p>
       ) : null}
       {error ? (
@@ -108,30 +108,10 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
           {error}
         </p>
       ) : null}
-      {result && !result.supported ? (
-        <p className="mt-3 rounded-lg border border-amber-900/70 bg-amber-950/30 p-3 text-sm text-amber-200" role="status">
-          {result.reason ?? 'That question is not supported yet.'}
-        </p>
-      ) : null}
-      {result?.supported ? (
+      {answer ? (
         <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/60 p-3" aria-live="polite">
-          <h3 className="text-sm font-semibold text-emerald-200">Match data</h3>
-          {result.facts.length > 0 ? (
-            <dl className="mt-2 grid gap-2 sm:grid-cols-2">
-              {result.facts.map((fact) => (
-                <div key={fact.key} className="rounded-md bg-slate-900 px-3 py-2">
-                  <dt className="text-xs text-slate-400">{fact.label}</dt>
-                  <dd className="mt-1 text-sm font-medium text-slate-100">
-                    {fact.value ?? 'Not available'}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p className="mt-2 text-sm text-slate-400">
-              This statistic is supported, but there is not enough recorded data yet.
-            </p>
-          )}
+          <h3 className="text-sm font-semibold text-emerald-200">Answer</h3>
+          <p className="mt-2 text-sm text-slate-100">{answer}</p>
         </div>
       ) : null}
     </section>

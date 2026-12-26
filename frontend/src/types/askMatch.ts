@@ -10,3 +10,7 @@ export interface AskMatchDataResponse {
   facts: AskMatchFact[];
   reason: string | null;
 }
+
+export interface AskMatchAnswerResponse {
+  answer: string;
+}
