@@ -15,6 +15,7 @@ import type { BallHistoryResponse } from '../types/ball';
 import { useOptionalAuth } from '../lib/authContext';
 import { setMatchPaused } from '../lib/matchApi';
 import { AICommentaryPanel } from '../components/AICommentaryPanel';
+import { AskMatchPanel } from '../components/AskMatchPanel';
 
 const EMPTY_BALLS: BallHistoryResponse['balls'] = [];
 
@@ -164,6 +165,7 @@ export function MatchDetailPage() {
           {scoreboard.isSuccess ? (
             <PredictionPanel match={match.data} />
           ) : null}
+          <AskMatchPanel matchId={match.data.id} />
           <ChatPanel matchId={match.data.id} />
           <AICommentaryPanel
             balls={history.data?.balls ?? EMPTY_BALLS}

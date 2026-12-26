@@ -210,3 +210,29 @@ test('shows a dedicated unavailable state for failed AI commentary', () => {
   assert.match(html, /provider request failed/);
   assert.match(html, /admin can resume it/);
 });
+
+const askMatchBuild = await build({
+  entryPoints: ['src/components/AskMatchPanel.tsx'],
+  bundle: true,
+  packages: 'external',
+  platform: 'node',
+  format: 'cjs',
+  jsx: 'automatic',
+  define: { 'import.meta.env': '{}' },
+  write: false,
+});
+const askMatchModule = { exports: {} };
+new Function('require', 'module', 'exports', askMatchBuild.outputFiles[0].text)(
+  require,
+  askMatchModule,
+  askMatchModule.exports,
+);
+const { AskMatchPanel } = askMatchModule.exports;
+
+test('renders Ask the Match input and deterministic example questions', () => {
+  const html = renderToStaticMarkup(createElement(AskMatchPanel, { matchId: 'match-1' }));
+  assert.match(html, /Ask the match/);
+  assert.match(html, /Who is the top scorer\?/);
+  assert.match(html, /How many runs were scored in the last over\?/);
+  assert.match(html, /Get facts calculated from this match’s recorded deliveries/);
+});

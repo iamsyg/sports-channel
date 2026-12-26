@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.ask_match import ask_match_router
 from app.api.auth import auth_router
 from app.api.balls import balls_router
 from app.api.chat import chat_router
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     )
 
     application.include_router(scoreboard_router)
+    application.include_router(ask_match_router)
     application.include_router(balls_router)
     application.include_router(chat_router)
     application.include_router(matches_router)
