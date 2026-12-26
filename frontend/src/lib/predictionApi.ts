@@ -1,15 +1,10 @@
 import { apiClient } from './apiClient';
 import type { PredictionCreate, PredictionResponse, PredictionWindow } from '../types/prediction';
 
-export function fetchPredictionWindow(
-  matchId: string,
-  cycleNumber: number,
-  innings: number,
-  over: number,
-) {
+export function fetchPredictionWindow(matchId: string) {
   return apiClient.get<PredictionWindow>(
     `/api/matches/${encodeURIComponent(matchId)}/predictions/window`,
-    { query: { cycle_number: cycleNumber, innings, over }, skipAuth: true },
+    { skipAuth: true },
   );
 }
 

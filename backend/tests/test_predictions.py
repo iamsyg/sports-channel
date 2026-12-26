@@ -12,7 +12,7 @@ from alembic import command
 from alembic.config import Config
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.domain.scoring import Delivery
+from app.domain.scoring import Delivery, ExtraType
 from app.main import create_app
 from app.models.ball import Ball
 from app.models.innings import Innings
@@ -85,6 +85,28 @@ def prediction_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
 
 
+def _record_delivery(
+    factory, match_id: str, delivery: Delivery | None = None
+) -> None:
+    with factory() as db:
+        innings = db.scalar(
+            select(Innings).where(
+                Innings.match_id == UUID(match_id),
+                Innings.cycle_number == 1,
+                Innings.innings_number == 1,
+            )
+        )
+        assert innings is not None
+        persist_delivery(
+            db,
+            match_id=UUID(match_id),
+            innings_id=innings.id,
+            delivery=delivery or Delivery(),
+            batter_name="Batter",
+            bowler_name="Bowler",
+        )
+
+
 def test_prediction_requires_authentication(prediction_context):
     client, _, _, match_id = prediction_context
     response = client.post(
@@ -139,51 +161,67 @@ def test_duplicate_prediction_returns_conflict(prediction_context):
         assert db.scalar(select(func.count()).select_from(Prediction)) == 1
 
 
-def test_prediction_window_closes_on_first_delivery_and_ignores_client_clock(prediction_context):
+@pytest.mark.parametrize("extra_type", [ExtraType.WIDE, ExtraType.NO_BALL])
+def test_next_over_window_advances_on_wide_or_no_ball_and_rejects_stale_target(
+    prediction_context, extra_type
+):
     client, factory, fan, match_id = prediction_context
-    window_url = (
-        f"/api/matches/{match_id}/predictions/window?cycle_number=1&innings=1&over=1"
-    )
-    assert client.get(window_url).json()["is_open"] is True
+    window_url = f"/api/matches/{match_id}/predictions/window"
+    first_window = client.get(window_url).json()
+    assert first_window["is_open"] is True
+    assert first_window["over"] == 1
 
+    # Six legal deliveries complete over 1. Over 2 is the only eligible target.
+    for _ in range(6):
+        _record_delivery(factory, match_id)
+    second_window = client.get(window_url).json()
+    assert second_window["is_open"] is True
+    assert second_window["over"] == 2
+
+    headers = {"Authorization": f"Bearer {fan['token']}"}
+    current_over = client.post(
+        f"/api/matches/{match_id}/predictions",
+        headers=headers,
+        json={"cycle_number": 1, "innings": 1, "over": 1, "bucket": "0-5"},
+    )
+    future_over = client.post(
+        f"/api/matches/{match_id}/predictions",
+        headers=headers,
+        json={"cycle_number": 1, "innings": 1, "over": 3, "bucket": "0-5"},
+    )
+    assert current_over.status_code == 409
+    assert future_over.status_code == 409
+    assert "next upcoming over (2)" in future_over.json()["detail"]
+
+    # The first illegal delivery starts over 2 but does not advance legal balls.
+    _record_delivery(factory, match_id, Delivery(extra_runs=1, extra_type=extra_type))
     with factory() as db:
-        match = db.scalar(select(Match).where(Match.id == UUID(match_id)))
-        assert match is not None
         innings = db.scalar(
             select(Innings).where(
-                Innings.match_id == match.id,
+                Innings.match_id == UUID(match_id),
                 Innings.cycle_number == 1,
                 Innings.innings_number == 1,
             )
         )
         assert innings is not None
-        persist_delivery(
-            db,
-            match_id=match.id,
-            innings_id=innings.id,
-            delivery=Delivery(),
-            batter_name="Batter",
-            bowler_name="Bowler",
-        )
+        assert innings.legal_balls == 6
 
-    window = client.get(window_url).json()
-    assert window["is_open"] is False
-    assert "over has started" in window["reason"]
+    next_window = client.get(window_url).json()
+    assert next_window["is_open"] is True
+    assert next_window["over"] == 3
     response = client.post(
         f"/api/matches/{match_id}/predictions",
-        headers={"Authorization": f"Bearer {fan['token']}"},
+        headers=headers,
         json={
             "cycle_number": 1,
             "innings": 1,
-            "over": 1,
+            "over": 2,
             "bucket": "6-10",
             "client_time": "2000-01-01T00:00:00Z",
         },
     )
     assert response.status_code == 409
-    assert "over has started" in response.json()["detail"]
-    with factory() as db:
-        assert db.scalar(select(func.count()).select_from(Prediction)) == 0
+    assert "window for over 2 has closed" in response.json()["detail"]
 
 
 def test_concurrent_duplicate_requests_leave_one_prediction(prediction_context):

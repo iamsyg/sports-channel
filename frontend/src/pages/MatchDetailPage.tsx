@@ -123,7 +123,7 @@ export function MatchDetailPage() {
             </section>
           ) : null}
           {scoreboard.isSuccess ? (
-            <PredictionPanel match={match.data} scoreboard={scoreboard.data} />
+            <PredictionPanel match={match.data} />
           ) : null}
           <BallFeed
             balls={history.data?.balls ?? EMPTY_BALLS}

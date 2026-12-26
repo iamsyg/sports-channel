@@ -25,8 +25,8 @@ class PredictionResponse(BaseModel):
 
 
 class PredictionWindowResponse(BaseModel):
-    cycle_number: int
-    innings: int
-    over: int
+    cycle_number: int | None
+    innings: int | None
+    over: int | None
     is_open: bool
     reason: str | None = None

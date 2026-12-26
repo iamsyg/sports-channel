@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -51,17 +51,8 @@ def submit_prediction(match_id: UUID, payload: PredictionCreate, db: DbSession, 
 def read_prediction_window(
     match_id: UUID,
     db: DbSession,
-    cycle_number: Annotated[int, Query(ge=1)],
-    innings: Annotated[int, Query(ge=1, le=2)],
-    over: Annotated[int, Query(ge=1)],
 ) -> PredictionWindowResponse:
     try:
-        return get_prediction_window(
-            db,
-            match_id,
-            cycle_number=cycle_number,
-            innings_number=innings,
-            over=over,
-        )
+        return get_prediction_window(db, match_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="Match not found") from exc

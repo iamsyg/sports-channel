@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,9 +15,6 @@ def get_prediction_window(
     db: Session,
     match_id: UUID,
     *,
-    cycle_number: int,
-    innings_number: int,
-    over: int,
     lock_match: bool = False,
 ) -> PredictionWindowResponse:
     statement = select(Match).where(Match.id == match_id)
@@ -27,7 +24,10 @@ def get_prediction_window(
     if match is None:
         raise LookupError("Match not found.")
 
-    def closed(reason: str) -> PredictionWindowResponse:
+    cycle_number = match.current_cycle_number
+    innings_number = match.current_innings_number
+
+    def closed(reason: str, over: int | None = None) -> PredictionWindowResponse:
         return PredictionWindowResponse(
             cycle_number=cycle_number,
             innings=innings_number,
@@ -38,10 +38,8 @@ def get_prediction_window(
 
     if match.status != "live":
         return closed("Predictions are closed because the match is not live.")
-    if cycle_number != match.current_cycle_number or innings_number != match.current_innings_number:
-        return closed("Predictions are only open for the active innings.")
-    if over > match.overs_per_innings:
-        return closed("The innings has no more overs to predict.")
+    if innings_number is None:
+        return closed("Predictions are closed until an innings is active.")
 
     innings = db.scalar(
         select(Innings).where(
@@ -53,22 +51,17 @@ def get_prediction_window(
     if innings is None or innings.is_completed:
         return closed("Predictions are closed because the innings is complete.")
 
-    current_over = innings.legal_balls // 6 + 1
-    if over != current_over:
-        return closed("Predictions are only open for the current over.")
-
-    first_delivery = db.scalar(
-        select(Ball.id)
-        .where(Ball.innings_id == innings.id, Ball.over_number == over - 1)
-        .limit(1)
+    most_recent_started_over = db.scalar(
+        select(func.max(Ball.over_number)).where(Ball.innings_id == innings.id)
     )
-    if first_delivery is not None:
-        return closed("The over has started; predictions are locked.")
+    next_over = (most_recent_started_over + 2) if most_recent_started_over is not None else 1
+    if next_over > match.overs_per_innings:
+        return closed("There is no upcoming over left to predict.", next_over)
 
     return PredictionWindowResponse(
         cycle_number=cycle_number,
         innings=innings_number,
-        over=over,
+        over=next_over,
         is_open=True,
     )
 
@@ -78,16 +71,23 @@ def create_prediction(
 ) -> Prediction:
     # The match-row lock is shared with persist_delivery. This serializes a
     # submission with the first persisted delivery of the target over.
-    window = get_prediction_window(
-        db,
-        match_id,
-        cycle_number=payload.cycle_number,
-        innings_number=payload.innings,
-        over=payload.over,
-        lock_match=True,
-    )
+    window = get_prediction_window(db, match_id, lock_match=True)
     if not window.is_open:
         raise ValueError(window.reason or "Predictions are locked.")
+    if (
+        payload.cycle_number != window.cycle_number
+        or payload.innings != window.innings
+    ):
+        raise ValueError("The target innings is no longer active. Refresh the prediction window.")
+    if payload.over != window.over:
+        if payload.over < window.over:
+            reason = (
+                f"Prediction window for over {payload.over} has closed. "
+                f"Over {window.over} is next."
+            )
+        else:
+            reason = f"Only the next upcoming over ({window.over}) is open for predictions."
+        raise ValueError(reason)
 
     prediction = Prediction(
         user_id=user_id,
