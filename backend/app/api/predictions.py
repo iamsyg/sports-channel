@@ -1,12 +1,14 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_roles
 from app.db.session import get_db
+from app.models.prediction import Prediction
 from app.models.user import User
 from app.schemas.prediction import (
     PredictionCreate,
@@ -56,3 +58,28 @@ def read_prediction_window(
         return get_prediction_window(db, match_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="Match not found") from exc
+
+
+@predictions_router.get(
+    "/{match_id}/predictions/me",
+    response_model=list[PredictionResponse],
+)
+def read_my_predictions(
+    match_id: UUID,
+    db: DbSession,
+    fan: CurrentFan,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[Prediction]:
+    if get_match(db, match_id) is None:
+        raise HTTPException(status_code=404, detail="Match not found")
+    statement = (
+        select(Prediction)
+        .where(Prediction.match_id == match_id, Prediction.user_id == fan.id)
+        .order_by(
+            Prediction.cycle_number.desc(),
+            Prediction.innings.desc(),
+            Prediction.over.desc(),
+        )
+        .limit(limit)
+    )
+    return list(db.scalars(statement))

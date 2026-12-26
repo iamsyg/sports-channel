@@ -14,6 +14,7 @@ from app.domain.scoring import (
 from app.models import Ball, Innings, Match
 from app.schemas.ball import BallHistoryItem
 from app.services.live_connection_manager import live_connection_manager
+from app.services.prediction_scoring_service import score_completed_over
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,15 @@ def persist_delivery(
         innings.legal_balls = updated.legal_balls
         innings.is_completed = is_innings_complete(updated, match.overs_per_innings)
         db.add(ball)
+        db.flush()
+        if updated.legal_balls > state.legal_balls and updated.legal_balls % 6 == 0:
+            score_completed_over(
+                db,
+                match_id=match_id,
+                cycle_number=innings.cycle_number,
+                innings_number=innings.innings_number,
+                over=updated.legal_balls // 6,
+            )
         db.commit()
         try:
             live_connection_manager.publish_ball(BallHistoryItem.from_ball(ball))

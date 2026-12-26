@@ -6,8 +6,8 @@ import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { MatchesPage } from './pages/MatchesPage';
 import { MatchDetailPage } from './pages/MatchDetailPage';
-import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SignupPage } from './pages/SignupPage';
+import { LeaderboardPage } from './pages/LeaderboardPage';
 
 export const router = createBrowserRouter([
   {
@@ -31,12 +31,7 @@ export const router = createBrowserRouter([
       { path: 'matches/:id', element: <MatchDetailPage /> },
       {
         path: 'leaderboard',
-        element: (
-          <PlaceholderPage
-            title="Leaderboard"
-            description="Placeholder route for prediction rankings and user scores."
-          />
-        ),
+        element: <LeaderboardPage />,
       },
       {
         path: 'admin',

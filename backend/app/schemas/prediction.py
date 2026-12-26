@@ -21,6 +21,10 @@ class PredictionResponse(BaseModel):
     innings: int
     over: int
     bucket: str
+    actual_runs: int | None
+    actual_bucket: str | None
+    points: int | None
+    scored_at: datetime | None
     created_at: datetime
 
 

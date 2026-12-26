@@ -19,6 +19,11 @@ from app.models.innings import Innings
 from app.models.match import Match
 from app.models.prediction import Prediction
 from app.services.ball_service import persist_delivery
+from app.services.prediction_scoring_service import (
+    bucket_for_runs,
+    points_for_prediction,
+    score_completed_over,
+)
 
 
 @pytest.fixture
@@ -286,3 +291,109 @@ def test_submission_racing_first_delivery_resolves_on_database_boundary(predicti
         ball_count = db.scalar(select(func.count()).select_from(Ball))
     assert ball_count == 1
     assert prediction_count == (1 if status_code == 201 else 0)
+
+
+@pytest.mark.parametrize(
+    ("runs", "expected"),
+    [(0, "0-5"), (5, "0-5"), (6, "6-10"), (10, "6-10"), (11, "11+")],
+)
+def test_actual_run_bucket_boundaries(runs, expected):
+    assert bucket_for_runs(runs) == expected
+
+
+@pytest.mark.parametrize(
+    ("predicted", "actual", "points"),
+    [
+        ("0-5", "0-5", 10),
+        ("0-5", "6-10", 3),
+        ("0-5", "11+", 0),
+        ("6-10", "0-5", 3),
+        ("6-10", "6-10", 10),
+        ("6-10", "11+", 3),
+        ("11+", "0-5", 0),
+        ("11+", "6-10", 3),
+        ("11+", "11+", 10),
+    ],
+)
+def test_prediction_points_for_exact_adjacent_and_other_buckets(predicted, actual, points):
+    assert points_for_prediction(predicted, actual) == points
+
+
+def test_over_completion_scoring_is_idempotent_and_leaderboard_matches_records(
+    prediction_context,
+):
+    client, factory, first_fan, match_id = prediction_context
+    bob = client.post(
+        "/api/auth/signup",
+        json={"name": "Bob", "email": "bob@example.com", "password": "FanPassword123!"},
+    ).json()
+    cara = client.post(
+        "/api/auth/signup",
+        json={"name": "Cara", "email": "cara@example.com", "password": "FanPassword123!"},
+    ).json()
+    predictions = [
+        (first_fan, "0-5"),
+        (bob, "6-10"),
+        (cara, "11+"),
+    ]
+    for fan, bucket in predictions:
+        response = client.post(
+            f"/api/matches/{match_id}/predictions",
+            headers={"Authorization": f"Bearer {fan['token']}"},
+            json={"cycle_number": 1, "innings": 1, "over": 1, "bucket": bucket},
+        )
+        assert response.status_code == 201
+
+    for runs in [1, 1, 1, 1, 1]:
+        _record_delivery(factory, match_id, Delivery(batter_runs=runs))
+    with factory() as db:
+        stored = db.scalar(
+            select(Prediction).where(Prediction.user_id == UUID(first_fan["user"]["id"]))
+        )
+        assert stored is not None
+        assert stored.points is None
+        assert score_completed_over(
+            db,
+            match_id=UUID(match_id),
+            cycle_number=1,
+            innings_number=1,
+            over=1,
+        ) == 0
+
+    _record_delivery(factory, match_id, Delivery(batter_runs=3))
+    with factory() as db:
+        stored = db.scalar(
+            select(Prediction).where(Prediction.user_id == UUID(first_fan["user"]["id"]))
+        )
+        assert stored is not None
+        assert (stored.actual_runs, stored.actual_bucket, stored.points) == (8, "6-10", 3)
+        assert stored.scored_at is not None
+        assert score_completed_over(
+            db,
+            match_id=UUID(match_id),
+            cycle_number=1,
+            innings_number=1,
+            over=1,
+        ) == 0
+
+    leaderboard_response = client.get(f"/api/matches/{match_id}/leaderboard")
+    assert leaderboard_response.status_code == 200
+    entries = leaderboard_response.json()["entries"]
+    assert [(entry["rank"], entry["fan_name"], entry["points"]) for entry in entries] == [
+        (1, "Bob", 10),
+        (2, "Cara", 3),
+        (3, "Prediction Fan", 3),
+    ]
+    with factory() as db:
+        stored_points = sum(
+            prediction.points or 0 for prediction in db.scalars(select(Prediction)).all()
+        )
+    assert sum(entry["points"] for entry in entries) == stored_points
+
+    own_response = client.get(
+        f"/api/matches/{match_id}/predictions/me",
+        headers={"Authorization": f"Bearer {first_fan['token']}"},
+    )
+    own_prediction = own_response.json()[0]
+    assert own_prediction["actual_bucket"] == "6-10"
+    assert own_prediction["points"] == 3
