@@ -94,6 +94,55 @@ test('renders cards linked to match details', () => {
   assert.match(html, /href="\/matches\/demo-id"/);
 });
 
+const adminBuild = await build({
+  entryPoints: ['src/pages/AdminPage.tsx'],
+  bundle: true,
+  packages: 'external',
+  platform: 'node',
+  format: 'cjs',
+  jsx: 'automatic',
+  define: { 'import.meta.env': '{}' },
+  write: false,
+});
+const adminModule = { exports: {} };
+new Function('require', 'module', 'exports', adminBuild.outputFiles[0].text)(
+  require,
+  adminModule,
+  adminModule.exports,
+);
+const { AdminSimulationControls } = adminModule.exports;
+
+test('renders admin simulation controls for a demo match', () => {
+  const client = makeClient();
+  const html = renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(AdminSimulationControls, {
+          match: {
+            id: 'demo-id',
+            is_demo: true,
+            title: 'Demo T20',
+            team_a: 'Alpha',
+            team_b: 'Beta',
+            status: 'live',
+            overs_per_innings: 20,
+            current_innings_number: 1,
+            is_paused: true,
+          },
+        }),
+      ),
+    ),
+  );
+  assert.match(html, /Match simulation/);
+  assert.match(html, /Resume match/);
+  assert.match(html, /Ensure simulation is running/);
+  assert.match(html, /Open match/);
+});
+
 test('renders score, cricket overs and run rate', () => {
   const html = renderToStaticMarkup(
     createElement(ScoreboardCard, {
