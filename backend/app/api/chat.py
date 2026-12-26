@@ -9,6 +9,10 @@ from app.core.auth import get_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.chat import ChatMessageCreate, ChatMessageResponse
+from app.services.chat_moderation import (
+    ChatModeratorDependency,
+    ModerationUnavailable,
+)
 from app.services.chat_rate_limiter import (
     RateLimiterUnavailable,
     RateLimitExceeded,
@@ -48,6 +52,7 @@ def submit_chat_message(
     db: DbSession,
     user: CurrentUser,
     redis: RedisClient,
+    moderator: ChatModeratorDependency,
 ) -> ChatMessageResponse:
     if get_match(db, match_id) is None:
         raise HTTPException(status_code=404, detail="Match not found")
@@ -66,6 +71,19 @@ def submit_chat_message(
             detail="Chat is temporarily unavailable. Please try again shortly.",
             headers={"Retry-After": "2"},
         ) from exc
+    try:
+        moderation = moderator.moderate(payload.text)
+    except ModerationUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Chat moderation is temporarily unavailable. Please try again shortly.",
+            headers={"Retry-After": "2"},
+        ) from exc
+    if not moderation.approved:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="This message was rejected by chat moderation. Please edit it and try again.",
+        )
     message = create_chat_message(db, match_id=match_id, user=user, payload=payload)
     live_connection_manager.publish_chat(message.model_dump(mode="json"))
     return message

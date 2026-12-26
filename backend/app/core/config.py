@@ -26,6 +26,10 @@ class Settings(BaseSettings):
         description="PostgreSQL SQLAlchemy connection URL (required).",
     )
     redis_url: str = Field(default="redis://localhost:6379/0")
+    groq_api_key: str = Field(default="", repr=False)
+    groq_model: str = Field(default="openai/gpt-oss-20b")
+    groq_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    groq_max_retries: int = Field(default=1, ge=0, le=2)
     jwt_secret_key: str = Field(
         ...,
         min_length=16,

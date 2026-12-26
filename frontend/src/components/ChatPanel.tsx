@@ -15,6 +15,7 @@ export function ChatPanel({ matchId }: { matchId: string }) {
   const [text, setText] = useState('');
   const [sendState, setSendState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   const [sendError, setSendError] = useState('');
+  const [moderationRejected, setModerationRejected] = useState(false);
   const [cooldownUntil, setCooldownUntil] = useState(0);
   const successfulSendTimes = useRef<number[]>([]);
   const isRateLimited = Date.now() < cooldownUntil;
@@ -41,6 +42,7 @@ export function ChatPanel({ matchId }: { matchId: string }) {
 
     setSendState('sending');
     setSendError('');
+    setModerationRejected(false);
     try {
       const created = await sendChatMessage(matchId, { text: trimmed });
       queryClient.setQueryData<ChatMessage[]>(queryKey, (previous = []) =>
@@ -57,6 +59,7 @@ export function ChatPanel({ matchId }: { matchId: string }) {
       setSendState('sent');
     } catch (cause) {
       setSendState('failed');
+      setModerationRejected(cause instanceof ApiError && cause.status === 422);
       if (cause instanceof ApiError && cause.status === 429) {
         setCooldownUntil(Date.now() + (cause.retryAfterSeconds ?? 10) * 1000);
       }
@@ -116,6 +119,7 @@ export function ChatPanel({ matchId }: { matchId: string }) {
               disabled={sendState === 'sending' || isRateLimited}
               onChange={(event) => {
                 setText(event.target.value);
+                setModerationRejected(false);
                 if (sendState === 'sent' || sendState === 'failed') setSendState('idle');
               }}
               placeholder="Join the match discussion…"
@@ -132,7 +136,14 @@ export function ChatPanel({ matchId }: { matchId: string }) {
               </button>
             </div>
             {sendState === 'sent' ? <p className="mt-2 text-sm text-emerald-300" role="status">Message sent.</p> : null}
-            {sendState === 'failed' ? <p className="mt-2 text-sm text-rose-300" role="alert">{sendError}</p> : null}
+            {sendState === 'failed' && moderationRejected ? (
+              <p className="mt-2 text-sm text-amber-300" role="status">
+                {sendError} Your draft is still here so you can edit it.
+              </p>
+            ) : null}
+            {sendState === 'failed' && !moderationRejected ? (
+              <p className="mt-2 text-sm text-rose-300" role="alert">{sendError}</p>
+            ) : null}
             {isRateLimited ? (
               <p className="mt-2 text-sm text-amber-300" role="status">
                 You’ve reached the chat limit. Please wait for the window to reset.
