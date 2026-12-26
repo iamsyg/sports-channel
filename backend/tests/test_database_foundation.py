@@ -63,17 +63,20 @@ def test_migration_upgrade_downgrade_cycle(tmp_path: Path, monkeypatch: pytest.M
     engine = create_engine(db_url, future=True)
     tables_after_up = set(inspect(engine).get_table_names())
     assert {
-        "users", "matches", "innings", "balls", "predictions", "alembic_version"
+        "users", "matches", "innings", "balls", "predictions", "chat_messages", "alembic_version"
     }.issubset(tables_after_up)
-    assert "chat_messages" not in tables_after_up
 
     command.downgrade(alembic_cfg, "base")
     tables_after_down = set(inspect(engine).get_table_names())
-    assert tables_after_down.isdisjoint({"users", "matches", "innings", "balls", "predictions"})
+    assert tables_after_down.isdisjoint(
+        {"users", "matches", "innings", "balls", "predictions", "chat_messages"}
+    )
 
     command.upgrade(alembic_cfg, "head")
     tables_after_reup = set(inspect(engine).get_table_names())
-    assert {"users", "matches", "innings", "balls", "predictions"}.issubset(tables_after_reup)
+    assert {
+        "users", "matches", "innings", "balls", "predictions", "chat_messages"
+    }.issubset(tables_after_reup)
 
     engine.dispose()
     get_settings.cache_clear()

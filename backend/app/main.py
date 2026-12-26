@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.auth import auth_router
 from app.api.balls import balls_router
+from app.api.chat import chat_router
 from app.api.health import health_router
 from app.api.leaderboard import leaderboard_router
 from app.api.live import live_router
@@ -68,6 +69,7 @@ def create_app() -> FastAPI:
 
     application.include_router(scoreboard_router)
     application.include_router(balls_router)
+    application.include_router(chat_router)
     application.include_router(matches_router)
     application.include_router(predictions_router)
     application.include_router(leaderboard_router)

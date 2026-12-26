@@ -10,6 +10,7 @@ import { mergeBallHistory } from '../lib/matchLive';
 import { fetchScoreboard } from '../lib/scoreboardApi';
 import { useMatchLive } from '../hooks/useMatchLive';
 import { PredictionPanel } from '../components/PredictionPanel';
+import { ChatPanel } from '../components/ChatPanel';
 import type { BallHistoryResponse } from '../types/ball';
 
 const EMPTY_BALLS: BallHistoryResponse['balls'] = [];
@@ -92,6 +93,9 @@ export function MatchDetailPage() {
           <p className="mt-3 text-xs text-slate-400" aria-live="polite">
             Live delivery: {liveStatusText} · last sequence #{live.lastProcessedSeq}
           </p>
+          <a href="#match-chat" className="mt-3 inline-block text-sm text-emerald-300 underline">
+            Jump to fan chat
+          </a>
           {scoreboard.isPending ? (
             <p role="status" className="mt-4">
               Loading scoreboard…
@@ -125,6 +129,7 @@ export function MatchDetailPage() {
           {scoreboard.isSuccess ? (
             <PredictionPanel match={match.data} />
           ) : null}
+          <ChatPanel matchId={match.data.id} />
           <BallFeed
             balls={history.data?.balls ?? EMPTY_BALLS}
             isPending={history.isPending}
