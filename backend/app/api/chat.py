@@ -9,6 +9,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.chat import ChatMessageCreate, ChatMessageResponse
 from app.services.chat_service import create_chat_message, get_chat_history
+from app.services.live_connection_manager import live_connection_manager
 from app.services.match_service import get_match
 
 DbSession = Annotated[Session, Depends(get_db)]
@@ -41,4 +42,6 @@ def submit_chat_message(
 ) -> ChatMessageResponse:
     if get_match(db, match_id) is None:
         raise HTTPException(status_code=404, detail="Match not found")
-    return create_chat_message(db, match_id=match_id, user=user, payload=payload)
+    message = create_chat_message(db, match_id=match_id, user=user, payload=payload)
+    live_connection_manager.publish_chat(message.model_dump(mode="json"))
+    return message

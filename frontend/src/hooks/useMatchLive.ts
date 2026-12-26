@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   applyLiveBallEvent,
+  applyLiveChatMessage,
   createMatchLiveUrl,
   getLiveReconnectDelayMs,
   isLivePongMessage,
   MAX_LIVE_RECONNECT_ATTEMPTS,
   parseLiveBallMessage,
+  parseLiveChatMessage,
 } from '../lib/matchLive';
 import type { LiveConnectionStatus } from '../lib/matchLive';
 
@@ -81,6 +83,7 @@ export function useMatchLive(matchId: string, enabled: boolean, initialSeq: numb
       socket.addEventListener('open', () => {
         if (activeSocket !== socket || disposed) return;
         setStatus('connected');
+        void queryClient.invalidateQueries({ queryKey: ['match', matchId, 'chat'] });
         heartbeatTimer = setInterval(() => {
           if (activeSocket !== socket || socket.readyState !== WebSocket.OPEN || disposed) return;
           try {
@@ -103,6 +106,12 @@ export function useMatchLive(matchId: string, enabled: boolean, initialSeq: numb
         if (isLivePongMessage(event.data)) {
           if (pongTimer !== null) clearTimeout(pongTimer);
           pongTimer = null;
+          return;
+        }
+
+        const chatMessage = parseLiveChatMessage(event.data, matchId);
+        if (chatMessage) {
+          applyLiveChatMessage(queryClient, matchId, chatMessage);
           return;
         }
 

@@ -20,12 +20,14 @@ new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(
 );
 const {
   applyLiveBallEvent,
+  applyLiveChatMessage,
   createMatchLiveUrl,
   getLiveReconnectDelayMs,
   isLivePongMessage,
   MAX_LIVE_RECONNECT_ATTEMPTS,
   mergeBallHistory,
   parseLiveBallMessage,
+  parseLiveChatMessage,
 } = loaded.exports;
 
 const ball = {
@@ -90,6 +92,31 @@ test('recognizes live heartbeat responses', () => {
   assert.equal(isLivePongMessage('{"type":"pong"}'), true);
   assert.equal(isLivePongMessage('{"type":"ball"}'), false);
   assert.equal(isLivePongMessage('{bad json'), false);
+});
+
+test('parses, match-scopes, and de-duplicates live chat events', () => {
+  const message = {
+    id: 'chat-1',
+    match_id: 'match-1',
+    user_id: 'user-1',
+    sender_name: 'Fan',
+    text: 'Great over',
+    created_at: '2026-12-23T12:00:00Z',
+  };
+  const event = { type: 'chat', message };
+  assert.deepEqual(parseLiveChatMessage(JSON.stringify(event), 'match-1'), message);
+  assert.equal(parseLiveChatMessage(JSON.stringify(event), 'other-match'), null);
+  assert.equal(parseLiveChatMessage(JSON.stringify({ type: 'ball', message }), 'match-1'), null);
+
+  let history = [message];
+  const queryClient = {
+    setQueryData(_key, update) {
+      history = update(history);
+    },
+  };
+  applyLiveChatMessage(queryClient, 'match-1', message);
+  applyLiveChatMessage(queryClient, 'match-1', { ...message, id: 'chat-2', text: 'Another one' });
+  assert.deepEqual(history.map((item) => item.id), ['chat-1', 'chat-2']);
 });
 
 test('applies a live ball once and refreshes the authoritative scoreboard', () => {

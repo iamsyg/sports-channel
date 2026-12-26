@@ -2,6 +2,7 @@ import { env } from './env';
 import type { QueryClient } from '@tanstack/react-query';
 import type { BallEvent, BallHistoryResponse } from '../types/ball';
 import type { LiveBallMessage } from '../types/live';
+import type { ChatMessage } from '../types/chat';
 
 export type LiveConnectionStatus =
   'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'retry_exhausted';
@@ -81,6 +82,38 @@ export function isLivePongMessage(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function parseLiveChatMessage(raw: string, matchId: string): ChatMessage | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || parsed.type !== 'chat' || !isRecord(parsed.message)) return null;
+    const message = parsed.message;
+    if (
+      typeof message.id !== 'string' ||
+      message.match_id !== matchId ||
+      typeof message.user_id !== 'string' ||
+      typeof message.sender_name !== 'string' ||
+      typeof message.text !== 'string' ||
+      typeof message.created_at !== 'string' ||
+      Number.isNaN(Date.parse(message.created_at))
+    ) return null;
+    return message as unknown as ChatMessage;
+  } catch {
+    return null;
+  }
+}
+
+export function applyLiveChatMessage(
+  queryClient: QueryClient,
+  matchId: string,
+  message: ChatMessage,
+): void {
+  queryClient.setQueryData<ChatMessage[]>(['match', matchId, 'chat'], (current = []) =>
+    [...current.filter((item) => item.id !== message.id), message]
+      .sort((left, right) => left.created_at.localeCompare(right.created_at))
+      .slice(-50),
+  );
 }
 
 export function applyLiveBallEvent(

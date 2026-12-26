@@ -1,4 +1,6 @@
 from pathlib import Path
+from time import sleep
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,10 +10,11 @@ from sqlalchemy.orm import sessionmaker
 from alembic import command
 from alembic.config import Config
 from app.core.config import get_settings
-from app.db.session import get_db
+from app.db.session import get_db, get_session_factory
 from app.main import create_app
 from app.models.chat_message import ChatMessage
 from app.models.match import Match
+from app.services.live_connection_manager import LiveConnectionManager
 
 
 @pytest.fixture
@@ -43,6 +46,7 @@ def chat_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     app = create_app()
     app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_session_factory] = lambda: factory
     with TestClient(app) as client:
         fan = client.post(
             "/api/auth/signup",
@@ -120,3 +124,60 @@ def test_chat_history_limit_is_bounded_and_missing_match_is_not_found(chat_conte
         ).status_code
         == 404
     )
+
+
+def test_chat_websocket_broadcasts_committed_message_and_history_restores_it(chat_context):
+    client, _, fan, match_id = chat_context
+    headers = {"Authorization": f"Bearer {fan['token']}"}
+    with client.websocket_connect(f"/ws?matchId={match_id}&since=0") as websocket:
+        sleep(0.03)
+        created = client.post(
+            f"/api/matches/{match_id}/chat", headers=headers, json={"text": "Live fan chat"}
+        ).json()
+        event = websocket.receive_json()
+
+    assert event == {"type": "chat", "message": created}
+    assert client.get(f"/api/matches/{match_id}/chat").json() == [created]
+
+
+def test_chat_broadcast_is_match_scoped_and_failed_client_does_not_block_others():
+    manager = LiveConnectionManager()
+    match_id = uuid4()
+    other_match_id = uuid4()
+
+    class RecordingWebSocket:
+        def __init__(self, fails=False):
+            self.events = []
+            self.fails = fails
+
+        async def accept(self):
+            pass
+
+        async def send_json(self, event):
+            if self.fails:
+                raise RuntimeError("client disconnected")
+            self.events.append(event)
+
+    async def exercise():
+        recipient = RecordingWebSocket()
+        failing = RecordingWebSocket(fails=True)
+        other_match = RecordingWebSocket()
+        replaying = RecordingWebSocket()
+        await manager.begin_replay(match_id, recipient, since=0)
+        await manager.finish_replay(match_id, recipient, [])
+        await manager.begin_replay(match_id, failing, since=0)
+        await manager.finish_replay(match_id, failing, [])
+        await manager.begin_replay(other_match_id, other_match, since=0)
+        await manager.finish_replay(other_match_id, other_match, [])
+        await manager.begin_replay(match_id, replaying, since=0)
+        event = {"type": "chat", "message": {"match_id": str(match_id), "id": "message-1"}}
+        await manager._broadcast_chat(match_id, event)
+        assert replaying.events == []
+        await manager.finish_replay(match_id, replaying, [])
+        assert recipient.events == [event]
+        assert replaying.events == [event]
+        assert other_match.events == []
+
+    import asyncio
+
+    asyncio.run(exercise())
