@@ -74,6 +74,21 @@ export const BallFeed = memo(function BallFeed({
               {ball.commentary ? (
                 <p className="mt-1 text-sm text-slate-300">{ball.commentary}</p>
               ) : null}
+              {ball.ai_commentary_status === 'pending' ||
+              ball.ai_commentary_status === 'generating' ? (
+                <p className="mt-2 text-xs text-slate-400" role="status">
+                  AI commentary is being generated…
+                </p>
+              ) : null}
+              {ball.ai_commentary_status === 'complete' && ball.ai_commentary ? (
+                <p className="mt-2 text-sm text-emerald-200">
+                  <span className="font-medium">AI commentary: </span>
+                  {ball.ai_commentary}
+                </p>
+              ) : null}
+              {ball.ai_commentary_status === 'failed' ? (
+                <p className="mt-2 text-xs text-slate-500">AI commentary unavailable.</p>
+              ) : null}
             </li>
           ))}
         </ol>

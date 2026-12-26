@@ -51,6 +51,13 @@ function isBallEvent(value: unknown): value is BallEvent {
     typeof value.batter_name === 'string' &&
     typeof value.bowler_name === 'string' &&
     (value.commentary === null || typeof value.commentary === 'string') &&
+    (value.ai_commentary === undefined || value.ai_commentary === null || typeof value.ai_commentary === 'string') &&
+    (value.ai_commentary_status === undefined ||
+      value.ai_commentary_status === null ||
+      value.ai_commentary_status === 'pending' ||
+      value.ai_commentary_status === 'generating' ||
+      value.ai_commentary_status === 'complete' ||
+      value.ai_commentary_status === 'failed') &&
     typeof value.created_at === 'string'
   );
 }
@@ -102,6 +109,62 @@ export function parseLiveChatMessage(raw: string, matchId: string): ChatMessage 
   } catch {
     return null;
   }
+}
+
+export interface LiveCommentaryMessage {
+  type: 'commentary';
+  match_id: string;
+  seq: number;
+  status: 'pending' | 'generating' | 'complete' | 'failed';
+  text: string | null;
+}
+
+export function parseLiveCommentaryMessage(
+  raw: string,
+  matchId: string,
+): LiveCommentaryMessage | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      !isRecord(parsed) ||
+      parsed.type !== 'commentary' ||
+      parsed.match_id !== matchId ||
+      typeof parsed.seq !== 'number' ||
+      !Number.isInteger(parsed.seq) ||
+      (parsed.status !== 'pending' &&
+        parsed.status !== 'generating' &&
+        parsed.status !== 'complete' &&
+        parsed.status !== 'failed') ||
+      (parsed.text !== null && typeof parsed.text !== 'string') ||
+      (parsed.status === 'complete' && typeof parsed.text !== 'string')
+    ) {
+      return null;
+    }
+    return parsed as unknown as LiveCommentaryMessage;
+  } catch {
+    return null;
+  }
+}
+
+export function applyLiveCommentaryMessage(
+  queryClient: QueryClient,
+  matchId: string,
+  message: LiveCommentaryMessage,
+): void {
+  queryClient.setQueryData<BallHistoryResponse>(['match', matchId, 'balls', 0], (current) => {
+    if (!current) return current;
+    return {
+      balls: current.balls.map((ball) =>
+        ball.seq === message.seq
+          ? {
+              ...ball,
+              ai_commentary: message.text,
+              ai_commentary_status: message.status,
+            }
+          : ball,
+      ),
+    };
+  });
 }
 
 export function applyLiveChatMessage(

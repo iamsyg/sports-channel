@@ -19,6 +19,7 @@ from app.api.scoreboard import scoreboard_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.session import get_session_factory
+from app.services.ball_commentary_worker import ball_commentary_worker
 from app.services.demo_simulator import demo_simulator
 from app.services.match_service import seed_demo_match
 
@@ -41,11 +42,13 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         logger.warning("Demo match seed unavailable; check database and migrations")
 
     if database_ready:
+        await ball_commentary_worker.start(application, get_session_factory())
         await demo_simulator.start(application)
     try:
         yield
     finally:
         await demo_simulator.stop(application)
+        await ball_commentary_worker.stop(application)
         logger.info("Shutting down application")
 
 

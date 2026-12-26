@@ -11,8 +11,9 @@ from app.domain.scoring import (
     is_innings_complete,
     is_legal_delivery,
 )
-from app.models import Ball, Innings, Match
+from app.models import Ball, BallCommentary, Innings, Match
 from app.schemas.ball import BallHistoryItem
+from app.services.ball_commentary_worker import ball_commentary_worker
 from app.services.live_connection_manager import live_connection_manager
 from app.services.prediction_scoring_service import score_completed_over
 
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 def get_ball_history(db: Session, match_id: UUID, since: int = 0) -> list[Ball]:
     statement = (
         select(Ball)
-        .options(joinedload(Ball.innings))
+        .options(joinedload(Ball.innings), joinedload(Ball.ai_commentary))
         .where(Ball.match_id == match_id, Ball.seq > since)
         .order_by(Ball.seq.asc())
     )
@@ -118,6 +119,11 @@ def persist_delivery(
         innings.is_completed = is_innings_complete(updated, match.overs_per_innings)
         db.add(ball)
         db.flush()
+        ball.ai_commentary = BallCommentary(
+            match_id=match_id,
+            ball_seq=ball.seq,
+            status="pending",
+        )
         if updated.legal_balls > state.legal_balls and updated.legal_balls % 6 == 0:
             score_completed_over(
                 db,
@@ -131,6 +137,10 @@ def persist_delivery(
             live_connection_manager.publish_ball(BallHistoryItem.from_ball(ball))
         except Exception:
             logger.exception("Committed ball could not be queued for live delivery")
+        try:
+            ball_commentary_worker.notify()
+        except Exception:
+            logger.exception("Committed ball commentary could not be queued")
         return ball
     except Exception:
         db.rollback()

@@ -21,12 +21,14 @@ new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(
 const {
   applyLiveBallEvent,
   applyLiveChatMessage,
+  applyLiveCommentaryMessage,
   createMatchLiveUrl,
   getLiveReconnectDelayMs,
   isLivePongMessage,
   MAX_LIVE_RECONNECT_ATTEMPTS,
   mergeBallHistory,
   parseLiveBallMessage,
+  parseLiveCommentaryMessage,
   parseLiveChatMessage,
 } = loaded.exports;
 
@@ -117,6 +119,32 @@ test('parses, match-scopes, and de-duplicates live chat events', () => {
   applyLiveChatMessage(queryClient, 'match-1', message);
   applyLiveChatMessage(queryClient, 'match-1', { ...message, id: 'chat-2', text: 'Another one' });
   assert.deepEqual(history.map((item) => item.id), ['chat-1', 'chat-2']);
+});
+
+test('applies a separate commentary event to its matching ball sequence', () => {
+  const commentaryEvent = {
+    type: 'commentary',
+    match_id: 'match-1',
+    seq: 3,
+    status: 'complete',
+    text: 'A crisp drive races away.',
+  };
+  assert.deepEqual(
+    parseLiveCommentaryMessage(JSON.stringify(commentaryEvent), 'match-1'),
+    commentaryEvent,
+  );
+  assert.equal(parseLiveCommentaryMessage(JSON.stringify(commentaryEvent), 'other-match'), null);
+
+  let history = { balls: [{ ...ball, seq: 3, ai_commentary_status: 'pending' }] };
+  const queryClient = {
+    setQueryData(_key, update) {
+      history = update(history);
+    },
+  };
+  applyLiveCommentaryMessage(queryClient, 'match-1', commentaryEvent);
+  assert.equal(history.balls[0].seq, 3);
+  assert.equal(history.balls[0].ai_commentary, commentaryEvent.text);
+  assert.equal(history.balls[0].ai_commentary_status, 'complete');
 });
 
 test('applies a live ball once and refreshes the authoritative scoreboard', () => {

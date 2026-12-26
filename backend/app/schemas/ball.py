@@ -28,10 +28,13 @@ class BallHistoryItem(BaseModel):
     batter_name: str
     bowler_name: str
     commentary: str | None
+    ai_commentary: str | None = None
+    ai_commentary_status: Literal["pending", "generating", "complete", "failed"] | None = None
     created_at: datetime
 
     @classmethod
     def from_ball(cls, ball: Ball) -> "BallHistoryItem":
+        ai_commentary = ball.ai_commentary
         return cls(
             id=ball.id,
             match_id=ball.match_id,
@@ -51,6 +54,8 @@ class BallHistoryItem(BaseModel):
             batter_name=ball.batter_name,
             bowler_name=ball.bowler_name,
             commentary=ball.commentary,
+            ai_commentary=ai_commentary.text if ai_commentary else None,
+            ai_commentary_status=ai_commentary.status if ai_commentary else None,
             created_at=ball.created_at,
         )
 

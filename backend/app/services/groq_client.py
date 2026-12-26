@@ -69,7 +69,9 @@ class GroqClient:
                         if attempt < self.max_retries:
                             time.sleep(0.1 * (attempt + 1))
                             continue
-                        raise GroqClientError("Groq service is unavailable")
+                        raise GroqClientError(
+                            f"Groq service is unavailable (HTTP {response.status_code})"
+                        )
                     if response.is_error:
                         provider_detail = ""
                         try:

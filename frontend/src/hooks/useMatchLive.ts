@@ -3,12 +3,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   applyLiveBallEvent,
   applyLiveChatMessage,
+  applyLiveCommentaryMessage,
   createMatchLiveUrl,
   getLiveReconnectDelayMs,
   isLivePongMessage,
   MAX_LIVE_RECONNECT_ATTEMPTS,
   parseLiveBallMessage,
   parseLiveChatMessage,
+  parseLiveCommentaryMessage,
 } from '../lib/matchLive';
 import type { LiveConnectionStatus } from '../lib/matchLive';
 
@@ -112,6 +114,12 @@ export function useMatchLive(matchId: string, enabled: boolean, initialSeq: numb
         const chatMessage = parseLiveChatMessage(event.data, matchId);
         if (chatMessage) {
           applyLiveChatMessage(queryClient, matchId, chatMessage);
+          return;
+        }
+
+        const commentaryMessage = parseLiveCommentaryMessage(event.data, matchId);
+        if (commentaryMessage) {
+          applyLiveCommentaryMessage(queryClient, matchId, commentaryMessage);
           return;
         }
 

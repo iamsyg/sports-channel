@@ -17,6 +17,8 @@ export interface BallEvent {
   batter_name: string;
   bowler_name: string;
   commentary: string | null;
+  ai_commentary?: string | null;
+  ai_commentary_status?: 'pending' | 'generating' | 'complete' | 'failed' | null;
   created_at: string;
 }
 

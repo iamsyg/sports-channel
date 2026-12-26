@@ -19,6 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.models.ball_commentary import BallCommentary
     from app.models.innings import Innings
     from app.models.match import Match
 
@@ -84,3 +85,8 @@ class Ball(Base):
 
     match: Mapped["Match"] = relationship(back_populates="balls")
     innings: Mapped["Innings"] = relationship(back_populates="balls")
+    ai_commentary: Mapped["BallCommentary | None"] = relationship(
+        back_populates="ball",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )

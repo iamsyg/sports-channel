@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import WebSocket
 
 from app.schemas.ball import BallHistoryItem
+from app.schemas.commentary import BallCommentaryResponse
 
 logger = logging.getLogger(__name__)
 LiveEvent = dict[str, object]
@@ -19,6 +20,7 @@ class LiveClient:
     is_replaying: bool = True
     buffered_events: dict[int, LiveEvent] = field(default_factory=dict)
     buffered_chat_events: list[LiveEvent] = field(default_factory=list)
+    buffered_commentary_events: list[LiveEvent] = field(default_factory=list)
 
 
 class LiveConnectionManager:
@@ -68,7 +70,11 @@ class LiveConnectionManager:
                 if isinstance(event.get("seq"), int) and int(event["seq"]) > client.last_sent_seq
             }
             ordered.update(client.buffered_events)
-            events = [ordered[seq] for seq in sorted(ordered)] + client.buffered_chat_events
+            events = (
+                [ordered[seq] for seq in sorted(ordered)]
+                + client.buffered_chat_events
+                + client.buffered_commentary_events
+            )
             succeeded = await self._send_events(client, events)
             if not succeeded:
                 self._remove_client(match_id, websocket)
@@ -76,6 +82,7 @@ class LiveConnectionManager:
 
             client.buffered_events.clear()
             client.buffered_chat_events.clear()
+            client.buffered_commentary_events.clear()
             client.is_replaying = False
             return True
 
@@ -117,6 +124,18 @@ class LiveConnectionManager:
             return
         self.publish_committed(parsed_match_id, {"type": "chat", "message": message})
 
+    def publish_commentary(self, commentary: BallCommentaryResponse) -> None:
+        self.publish_committed(
+            commentary.match_id,
+            {
+                "type": "commentary",
+                "match_id": str(commentary.match_id),
+                "seq": commentary.ball_seq,
+                "status": commentary.status,
+                "text": commentary.text,
+            },
+        )
+
     def _schedule_broadcast(self, match_id: UUID, event: LiveEvent) -> None:
         previous = self._broadcast_tails.get(match_id)
         task = asyncio.create_task(self._broadcast_after(previous, match_id, event))
@@ -143,6 +162,9 @@ class LiveConnectionManager:
     async def _broadcast(self, match_id: UUID, event: LiveEvent) -> None:
         if event.get("type") == "chat":
             await self._broadcast_chat(match_id, event)
+            return
+        if event.get("type") == "commentary":
+            await self._broadcast_commentary(match_id, event)
             return
 
         seq = event.get("seq")
@@ -195,10 +217,40 @@ class LiveConnectionManager:
         except Exception:
             return False
 
+    async def _broadcast_commentary(self, match_id: UUID, event: LiveEvent) -> None:
+        async with self._lock_for(match_id):
+            clients = self._connections.get(match_id, {})
+            live_clients: list[LiveClient] = []
+            for client in tuple(clients.values()):
+                if client.is_replaying:
+                    client.buffered_commentary_events.append(event)
+                else:
+                    live_clients.append(client)
+
+            results = await asyncio.gather(
+                *(self._send_commentary_event(client, event) for client in live_clients),
+                return_exceptions=True,
+            )
+            for client, result in zip(live_clients, results, strict=True):
+                if result is not True:
+                    logger.info("Removing a WebSocket that failed to receive commentary")
+                    self._remove_client(match_id, client.websocket)
+
+    async def _send_commentary_event(self, client: LiveClient, event: LiveEvent) -> bool:
+        try:
+            await client.websocket.send_json(event)
+            return True
+        except Exception:
+            return False
+
     async def _send_events(self, client: LiveClient, events: list[LiveEvent]) -> bool:
         for event in events:
             if event.get("type") == "chat":
                 if not await self._send_chat_event(client, event):
+                    return False
+                continue
+            if event.get("type") == "commentary":
+                if not await self._send_commentary_event(client, event):
                     return False
                 continue
             seq = event.get("seq")
