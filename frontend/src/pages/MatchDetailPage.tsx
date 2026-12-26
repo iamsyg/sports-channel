@@ -9,6 +9,7 @@ import { fetchMatch } from '../lib/matchApi';
 import { mergeBallHistory } from '../lib/matchLive';
 import { fetchScoreboard } from '../lib/scoreboardApi';
 import { useMatchLive } from '../hooks/useMatchLive';
+import { PredictionPanel } from '../components/PredictionPanel';
 import type { BallHistoryResponse } from '../types/ball';
 
 const EMPTY_BALLS: BallHistoryResponse['balls'] = [];
@@ -120,6 +121,9 @@ export function MatchDetailPage() {
                 />
               ))}
             </section>
+          ) : null}
+          {scoreboard.isSuccess ? (
+            <PredictionPanel match={match.data} scoreboard={scoreboard.data} />
           ) : null}
           <BallFeed
             balls={history.data?.balls ?? EMPTY_BALLS}

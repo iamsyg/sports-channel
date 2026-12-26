@@ -71,3 +71,9 @@ export function useAuth(): AuthContextValue {
   }
   return context;
 }
+
+// Optional-auth surfaces can render a signed-out state outside the app shell too.
+// eslint-disable-next-line react-refresh/only-export-components
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext) ?? null;
+}
