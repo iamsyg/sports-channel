@@ -1,3 +1,4 @@
+from time import perf_counter
 from uuid import uuid4
 
 import pytest
@@ -5,14 +6,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import get_settings
 from app.db.base import Base
-from app.db.session import get_db
+from app.db.session import get_db, get_session_factory
 from app.domain.scoring import Delivery, ExtraType
 from app.main import create_app
 from app.models import Ball, Innings, Match
 from app.services.ball_service import persist_delivery
+from app.services.live_connection_manager import live_connection_manager
 
 
 @pytest.fixture
@@ -46,6 +49,7 @@ def ball_client(monkeypatch: pytest.MonkeyPatch):
 
     app = create_app()
     app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_session_factory] = lambda: factory
     client = TestClient(app)
     yield client, factory, ids
     client.close()
@@ -104,6 +108,56 @@ def test_ball_history_ordering_and_since_filters(ball_client):
     assert latest.json() == {"balls": []}
     assert client.get(f"/api/matches/{match_id}/balls?since=-1").status_code == 422
     assert client.get(f"/api/matches/{uuid4()}/balls").status_code == 404
+
+
+def test_live_websocket_broadcasts_committed_ball_to_each_match_client(ball_client):
+    client, factory, (match_id, innings_id) = ball_client
+    url = f"/ws?matchId={match_id}&since=0"
+
+    with client.websocket_connect(url) as first, client.websocket_connect(url) as second:
+        started = perf_counter()
+        written = _write(factory, match_id, innings_id, Delivery(batter_runs=4))
+        with factory() as db:
+            assert db.get(Ball, written.id) is not None
+
+        first_event = first.receive_json()
+        second_event = second.receive_json()
+        next_written = _write(factory, match_id, innings_id, Delivery(batter_runs=1))
+        next_first_event = first.receive_json()
+        next_second_event = second.receive_json()
+        latency_seconds = perf_counter() - started
+
+    assert first_event == second_event
+    assert next_first_event == next_second_event
+    assert first_event["type"] == "ball"
+    assert first_event["seq"] == 1
+    assert first_event["ball"]["seq"] == 1
+    assert first_event["ball"]["match_id"] == str(match_id)
+    assert first_event["ball"]["runs_off_bat"] == 4
+    assert next_written.seq == 2
+    assert [first_event["seq"], next_first_event["seq"]] == [1, 2]
+    assert latency_seconds < 1.0
+
+
+def test_live_websocket_rejects_unknown_match(ball_client):
+    client, _, _ = ball_client
+    with pytest.raises(WebSocketDisconnect) as error:
+        with client.websocket_connect(f"/ws?matchId={uuid4()}&since=0"):
+            pass
+    assert error.value.code == 1008
+
+
+def test_live_publish_failure_does_not_undo_committed_ball(ball_client, monkeypatch):
+    _, factory, (match_id, innings_id) = ball_client
+
+    def fail_publish(_ball):
+        raise RuntimeError("WebSocket loop is unavailable")
+
+    monkeypatch.setattr(live_connection_manager, "publish_ball", fail_publish)
+    written = _write(factory, match_id, innings_id, Delivery(batter_runs=2))
+
+    with factory() as db:
+        assert db.get(Ball, written.id) is not None
 
 
 def test_ball_and_innings_totals_commit_together(ball_client):

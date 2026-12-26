@@ -6,6 +6,7 @@ import { ApiError } from '../lib/apiClient';
 import { fetchBallHistory } from '../lib/ballApi';
 import { fetchMatch } from '../lib/matchApi';
 import { fetchScoreboard } from '../lib/scoreboardApi';
+import { useMatchLive } from '../hooks/useMatchLive';
 
 export function MatchDetailPage() {
   const { id } = useParams();
@@ -26,6 +27,8 @@ export function MatchDetailPage() {
     enabled: match.isSuccess,
     refetchInterval: 3_000,
   });
+  const currentSeq = history.data?.balls[history.data.balls.length - 1]?.seq ?? 0;
+  const live = useMatchLive(match.data?.id ?? '', match.isSuccess && history.isSuccess, currentSeq);
 
   return (
     <section>
@@ -64,6 +67,9 @@ export function MatchDetailPage() {
               {match.data.overs_per_innings} overs per innings
             </p>
           </article>
+          <p className="mt-3 text-xs text-slate-400" aria-live="polite">
+            Live delivery: {live.status} · last sequence #{live.lastProcessedSeq}
+          </p>
           {scoreboard.isPending ? (
             <p role="status" className="mt-4">
               Loading scoreboard…

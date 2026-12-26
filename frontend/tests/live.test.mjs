@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createRequire } from 'node:module';
+import { build } from 'esbuild';
+
+const require = createRequire(import.meta.url);
+const compiled = await build({
+  entryPoints: ['src/lib/matchLive.ts'],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  define: { 'import.meta.env': '{}' },
+  write: false,
+});
+const loaded = { exports: {} };
+new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(
+  require,
+  loaded,
+  loaded.exports,
+);
+const { createMatchLiveUrl, parseLiveBallMessage } = loaded.exports;
+
+const ball = {
+  id: 'ball-1',
+  match_id: 'match-1',
+  innings_id: 'innings-1',
+  cycle_number: 1,
+  innings_number: 1,
+  batting_team: 'North',
+  seq: 3,
+  over_number: 0,
+  ball_in_over: 3,
+  runs_off_bat: 4,
+  extra_runs: 0,
+  extra_type: null,
+  is_legal: true,
+  is_wicket: false,
+  wicket_type: null,
+  batter_name: 'Batter A',
+  bowler_name: 'Bowler B',
+  commentary: 'Four runs',
+  created_at: '2026-12-23T12:00:00Z',
+};
+
+test('builds the replay-ready WebSocket URL', () => {
+  const url = new URL(createMatchLiveUrl('match 1', 2));
+  assert.equal(url.protocol, 'ws:');
+  assert.equal(url.pathname, '/ws');
+  assert.equal(url.searchParams.get('matchId'), 'match 1');
+  assert.equal(url.searchParams.get('since'), '2');
+});
+
+test('parses a valid ball event and rejects malformed or mismatched events', () => {
+  const event = { type: 'ball', seq: ball.seq, ball };
+  assert.deepEqual(parseLiveBallMessage(JSON.stringify(event), 'match-1'), event);
+  assert.equal(parseLiveBallMessage('{bad json', 'match-1'), null);
+  assert.equal(parseLiveBallMessage(JSON.stringify(event), 'other-match'), null);
+  assert.equal(
+    parseLiveBallMessage(JSON.stringify({ ...event, seq: 4 }), 'match-1'),
+    null,
+  );
+  assert.equal(parseLiveBallMessage(JSON.stringify({ type: 'chat', seq: 3, ball }), 'match-1'), null);
+});

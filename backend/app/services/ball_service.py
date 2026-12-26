@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -11,6 +12,10 @@ from app.domain.scoring import (
     is_legal_delivery,
 )
 from app.models import Ball, Innings, Match
+from app.schemas.ball import BallHistoryItem
+from app.services.live_connection_manager import live_connection_manager
+
+logger = logging.getLogger(__name__)
 
 
 def get_ball_history(db: Session, match_id: UUID, since: int = 0) -> list[Ball]:
@@ -112,6 +117,10 @@ def persist_delivery(
         innings.is_completed = is_innings_complete(updated, match.overs_per_innings)
         db.add(ball)
         db.commit()
+        try:
+            live_connection_manager.publish_ball(BallHistoryItem.from_ball(ball))
+        except Exception:
+            logger.exception("Committed ball could not be queued for live delivery")
         return ball
     except Exception:
         db.rollback()
