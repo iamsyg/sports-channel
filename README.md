@@ -6,6 +6,42 @@ Krikbuzz Live is a mobile-first, real-time cricket match centre built with **Fas
 
 ---
 
+## Tech Stack & Tools
+
+- **Frontend:** React, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query, native WebSocket API
+- **Backend:** Python 3.13, FastAPI, SQLAlchemy, Alembic, Pydantic (`pydantic-settings`), Uvicorn, HTTPX, PyJWT, `argon2-cffi`
+- **Data & Infra:** PostgreSQL (`psycopg` v3), Redis (`redis-py`)
+- **AI:** Groq API (`openai/gpt-oss-20b` via direct HTTPX — no LangChain)
+- **Testing & Lint:** Pytest, Ruff, Node `--test`, ESLint, Prettier
+
+## API & WebSocket Endpoints
+
+| Method | Endpoint | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | Exact liveness response `{"status":"ok"}` |
+| `GET` | `/api/health/metrics` | Public | Process-local runtime counters & timings |
+| `POST` | `/api/auth/signup` | Public | Register fan account (`role = "fan"` server-side) |
+| `POST` | `/api/auth/login` | Public | Authenticate and issue expiring JWT (`{token, user}`) |
+| `GET` | `/api/auth/me` | Bearer | Current authenticated user profile |
+| `GET` | `/api/auth/admin/check` | Admin | Verify admin RBAC enforcement |
+| `GET` | `/api/matches` | Public | List matches |
+| `GET` | `/api/matches/{match_id}` | Public | Match detail summary |
+| `GET` | `/api/matches/{match_id}/scoreboard` | Public | Authoritative innings scoreboard |
+| `GET` | `/api/matches/{match_id}/balls` | Public | Ball history (supports replay cursor) |
+| `PATCH` | `/api/matches/{match_id}/pause` | Admin | Pause or resume the demo match |
+| `POST` | `/api/matches/{match_id}/simulate` | Admin | Ensure demo ball simulation is running |
+| `GET` | `/api/matches/{match_id}/predictions/window` | Public | Current open over prediction window |
+| `POST` | `/api/matches/{match_id}/predictions` | Bearer | Submit over prediction |
+| `GET` | `/api/matches/{match_id}/predictions/me` | Bearer | Current user's predictions for a match |
+| `GET` | `/api/matches/{match_id}/leaderboard` | Public | Scored prediction leaderboard |
+| `GET` | `/api/matches/{match_id}/chat` | Public | Recent fan chat history |
+| `POST` | `/api/matches/{match_id}/chat` | Bearer | Submit rate-limited, Groq-moderated chat message |
+| `POST` | `/api/matches/{match_id}/ask/data` | Public | Deterministic SQL facts for a match question |
+| `POST` | `/api/matches/{match_id}/ask` | Public | Grounded Groq answer validated against match facts |
+| `WS` | `/ws?matchId={match_id}&since={seq}` | Public | Gap-free replay & live delivery (balls, commentary, chat) |
+
+---
+
 ## Local Setup
 
 ### Prerequisites
