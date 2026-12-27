@@ -22,7 +22,7 @@ export function AppShell() {
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
       <header className="sticky top-0 z-20 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
           <NavLink to="/" className="flex items-center gap-2 font-semibold tracking-tight">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-emerald-500 text-sm font-bold text-slate-950">
               K
@@ -66,7 +66,7 @@ export function AppShell() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-20 sm:pb-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-20 sm:pb-8">
         <Outlet />
       </main>
 
@@ -74,7 +74,7 @@ export function AppShell() {
         aria-label="Mobile navigation"
         className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-800 bg-slate-950/95 backdrop-blur sm:hidden"
       >
-        <div className="mx-auto grid max-w-5xl grid-cols-4">
+        <div className="mx-auto grid max-w-6xl grid-cols-4">
           {navItems.map((item) => (
             <NavLink
               key={item.to}
