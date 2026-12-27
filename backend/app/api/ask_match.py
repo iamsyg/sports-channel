@@ -53,10 +53,17 @@ def ask_match(
     except AskMatchAnswerUnavailable as exc:
         logger.warning(
             "Ask Match answer generation failed",
-            extra={"match_id": str(match_id), "error_type": type(exc).__name__},
+            extra={
+                "match_id": str(match_id),
+                "error_type": type(exc).__name__,
+                "status_code": exc.status_code,
+            },
         )
+        detail = exc.message
+        if exc.status_code is not None and f"HTTP {exc.status_code}" not in detail:
+            detail = f"{detail} (HTTP {exc.status_code})"
         raise HTTPException(
             status_code=503,
-            detail="Ask Match is temporarily unavailable. Please try again shortly.",
+            detail=f"Ask Match LLM error: {detail}",
         ) from exc
     return AskMatchAnswerResponse(answer=answer)

@@ -267,13 +267,11 @@ def test_endpoint_returns_graceful_provider_error(ask_match_context, monkeypatch
 
     class AnswerService:
         def answer(self, _question, _facts):
-            raise AskMatchAnswerUnavailable("provider timeout")
+            raise AskMatchAnswerUnavailable("Groq rate limit reached", status_code=429)
 
     monkeypatch.setattr(ask_match_api, "get_ask_match_answer_service", lambda: AnswerService())
     response = client.post(
         f"/api/matches/{match_id}/ask", json={"question": "Who is the top scorer?"}
     )
     assert response.status_code == 503
-    assert response.json()["detail"] == (
-        "Ask Match is temporarily unavailable. Please try again shortly."
-    )
+    assert response.json()["detail"] == "Ask Match LLM error: Groq rate limit reached (HTTP 429)"

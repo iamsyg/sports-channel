@@ -64,7 +64,11 @@ export function ChatPanel({ matchId }: { matchId: string }) {
         setCooldownUntil(Date.now() + (cause.retryAfterSeconds ?? 10) * 1000);
       }
       setSendError(
-        cause instanceof ApiError ? cause.message : 'Message could not be sent. Please try again.',
+        cause instanceof ApiError
+          ? cause.status === 422 || cause.message.includes(`HTTP ${cause.status}`)
+            ? cause.message
+            : `${cause.message} (HTTP ${cause.status})`
+          : 'Message could not be sent. Please try again.',
       );
     }
   }

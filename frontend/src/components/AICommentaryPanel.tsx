@@ -14,7 +14,18 @@ export function AICommentaryPanel({
   const hasPending = balls.some(
     (ball) => ball.ai_commentary_status === 'pending' || ball.ai_commentary_status === 'generating',
   );
-  const hasFailed = balls.some((ball) => ball.ai_commentary_status === 'failed');
+  const failedBalls = balls.filter((ball) => ball.ai_commentary_status === 'failed');
+  const latestFailed = failedBalls[failedBalls.length - 1];
+  const latestFailedDetail = latestFailed?.ai_commentary_error
+    ? latestFailed.ai_commentary_error_status_code &&
+      !latestFailed.ai_commentary_error.includes(
+        `HTTP ${latestFailed.ai_commentary_error_status_code}`,
+      )
+      ? `${latestFailed.ai_commentary_error} (HTTP ${latestFailed.ai_commentary_error_status_code})`
+      : latestFailed.ai_commentary_error
+    : latestFailed?.ai_commentary_error_status_code
+      ? `Provider request failed (HTTP ${latestFailed.ai_commentary_error_status_code})`
+      : null;
 
   return (
     <section
@@ -37,14 +48,24 @@ export function AICommentaryPanel({
         <p className="mt-2 text-sm text-slate-400" role="status">
           Commentary is being generated for the latest delivery…
         </p>
-      ) : hasFailed ? (
-        <p className="mt-2 text-sm text-amber-200">
-          Commentary is unavailable because the provider request failed.
+      ) : latestFailed ? (
+        <p className="mt-2 text-sm text-amber-200" role="alert">
+          {latestFailedDetail
+            ? `Commentary failed: ${latestFailedDetail}`
+            : 'Commentary is unavailable because the provider request failed.'}
           {isPaused ? ' The demo is paused; an admin can resume it when the provider is available.' : ''}
         </p>
       ) : (
         <p className="mt-2 text-sm text-slate-400">Commentary will appear here after a delivery.</p>
       )}
+      {completed.length > 0 && latestFailed && latestFailed.seq > completed[0].seq ? (
+        <p className="mt-3 text-sm text-amber-200" role="alert">
+          {latestFailedDetail
+            ? `Latest commentary failed (Ball #${latestFailed.seq}): ${latestFailedDetail}`
+            : `Latest commentary failed (Ball #${latestFailed.seq}).`}
+          {isPaused ? ' The demo is paused; an admin can resume it when the provider is available.' : ''}
+        </p>
+      ) : null}
     </section>
   );
 }

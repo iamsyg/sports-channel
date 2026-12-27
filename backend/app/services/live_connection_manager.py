@@ -156,6 +156,8 @@ class LiveConnectionManager:
                 "seq": commentary.ball_seq,
                 "status": commentary.status,
                 "text": commentary.text,
+                "error_message": commentary.error_message,
+                "error_status_code": commentary.error_status_code,
             },
         )
 

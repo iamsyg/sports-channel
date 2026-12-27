@@ -33,6 +33,15 @@ class GeneratedCommentary(BaseModel):
     text: str = Field(min_length=1, max_length=280)
 
 
+class BallCommentaryError(RuntimeError):
+    """Raised when commentary generation fails with optional upstream status code."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
 class BallCommentaryService:
     def __init__(self, client: GroqClient) -> None:
         self.client = client
@@ -64,8 +73,13 @@ class BallCommentaryService:
                 response_format=COMMENTARY_RESPONSE_FORMAT,
             )
             text = GeneratedCommentary.model_validate_json(content).text
-        except (GroqClientError, ValidationError, ValueError) as exc:
-            raise RuntimeError("Commentary generation failed") from exc
+        except GroqClientError as exc:
+            raise BallCommentaryError(exc.message, status_code=exc.status_code) from exc
+        except (ValidationError, ValueError) as exc:
+            raise BallCommentaryError(
+                f"LLM returned an invalid commentary response: {exc}",
+                status_code=502,
+            ) from exc
         return " ".join(text.split())
 
 

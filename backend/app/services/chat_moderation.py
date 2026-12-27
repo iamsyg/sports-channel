@@ -78,6 +78,16 @@ class ModerationDecision(BaseModel):
 class ModerationUnavailable(Exception):
     """Raised when chat cannot be safely moderated."""
 
+    def __init__(
+        self,
+        message: str = "Chat moderation is temporarily unavailable.",
+        *,
+        status_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
 
 class ChatModerator:
     def __init__(self, client: GroqClient) -> None:
@@ -96,8 +106,13 @@ class ChatModerator:
             return ModerationDecision.model_validate_json(response)
         except GroqContentRefused:
             return ModerationDecision(approved=False, category="ambiguous")
-        except (GroqClientError, ValidationError, ValueError) as exc:
-            raise ModerationUnavailable from exc
+        except GroqClientError as exc:
+            raise ModerationUnavailable(exc.message, status_code=exc.status_code) from exc
+        except (ValidationError, ValueError) as exc:
+            raise ModerationUnavailable(
+                f"LLM returned an invalid moderation decision: {exc}",
+                status_code=502,
+            ) from exc
 
 
 @lru_cache(maxsize=1)

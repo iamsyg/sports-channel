@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, joinedload, sessionmaker
 from app.models import Ball, BallCommentary, Match
 from app.schemas.ball import BallHistoryItem
 from app.schemas.commentary import BallCommentaryResponse
-from app.services.ball_commentary_service import generate_ball_commentary
+from app.services.ball_commentary_service import BallCommentaryError, generate_ball_commentary
 from app.services.live_connection_manager import live_connection_manager
 from app.services.match_service import DEMO_MATCH_ID
 
@@ -110,6 +110,10 @@ def generate_commentary_once(
     try:
         text = generator(ball_data)
     except Exception as error:
+        error_status_code = error.status_code if isinstance(error, BallCommentaryError) else None
+        error_message = str(error)[:300] or "Commentary generation failed"
+        if error_status_code is not None and f"HTTP {error_status_code}" not in error_message:
+            error_message = f"{error_message} (HTTP {error_status_code})"
         with session_factory() as db:
             db.execute(
                 update(BallCommentary)
@@ -118,7 +122,13 @@ def generate_commentary_once(
                     BallCommentary.ball_seq == ball_seq,
                     BallCommentary.status == "generating",
                 )
-                .values(status="failed", text=None, generated_at=None)
+                .values(
+                    status="failed",
+                    text=None,
+                    error_message=error_message,
+                    error_status_code=error_status_code,
+                    generated_at=None,
+                )
             )
             db.commit()
         logger.warning(
@@ -127,6 +137,7 @@ def generate_commentary_once(
                 "match_id": str(match_id),
                 "ball_seq": ball_seq,
                 "error_type": type(error).__name__,
+                "status_code": error_status_code,
             },
         )
     else:
@@ -141,6 +152,8 @@ def generate_commentary_once(
                 return None
             row.status = "complete"
             row.text = text
+            row.error_message = None
+            row.error_status_code = None
             row.generated_at = func.now()
             db.commit()
             db.refresh(row)

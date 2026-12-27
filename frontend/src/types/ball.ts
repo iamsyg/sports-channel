@@ -19,6 +19,8 @@ export interface BallEvent {
   commentary: string | null;
   ai_commentary?: string | null;
   ai_commentary_status?: 'pending' | 'generating' | 'complete' | 'failed' | null;
+  ai_commentary_error?: string | null;
+  ai_commentary_error_status_code?: number | null;
   created_at: string;
 }
 

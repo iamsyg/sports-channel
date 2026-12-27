@@ -10,7 +10,12 @@ GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
 class GroqClientError(Exception):
-    """Raised when Groq cannot provide a usable moderation response."""
+    """Raised when Groq cannot provide a usable completion response."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
 
 
 class GroqContentRefused(GroqClientError):
@@ -54,7 +59,10 @@ class GroqClient:
         response_format: dict[str, Any] | None = None,
     ) -> str:
         if not self.api_key:
-            raise GroqClientError("Groq API key is not configured")
+            raise GroqClientError(
+                "Groq API key is not configured (HTTP 503)",
+                status_code=503,
+            )
 
         request_body: dict[str, Any] = {
             "model": self.model,
@@ -73,20 +81,35 @@ class GroqClient:
                             headers=headers,
                             json=request_body,
                         )
-                    except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                    except httpx.TimeoutException as exc:
                         if attempt < self.max_retries:
                             time.sleep(0.1 * (attempt + 1))
                             continue
-                        raise GroqClientError("Groq request failed") from exc
+                        raise GroqClientError(
+                            "Groq request timed out (HTTP 504)",
+                            status_code=504,
+                        ) from exc
+                    except httpx.NetworkError as exc:
+                        if attempt < self.max_retries:
+                            time.sleep(0.1 * (attempt + 1))
+                            continue
+                        raise GroqClientError(
+                            "Groq network request failed (HTTP 502)",
+                            status_code=502,
+                        ) from exc
 
                     if response.status_code == 429:
-                        raise GroqClientError("Groq rate limit reached (HTTP 429)")
+                        raise GroqClientError(
+                            "Groq rate limit reached (HTTP 429)",
+                            status_code=429,
+                        )
                     if response.status_code >= 500:
                         if attempt < self.max_retries:
                             time.sleep(0.1 * (attempt + 1))
                             continue
                         raise GroqClientError(
-                            f"Groq service is unavailable (HTTP {response.status_code})"
+                            f"Groq service is unavailable (HTTP {response.status_code})",
+                            status_code=response.status_code,
                         )
                     if response.is_error:
                         provider_detail = ""
@@ -102,27 +125,40 @@ class GroqClient:
                             "Failed to validate JSON"
                         ):
                             raise GroqContentRefused(
-                                "Groq could not safely classify the submitted message"
+                                "Groq could not safely classify the submitted message (HTTP 400)",
+                                status_code=400,
                             )
                         suffix = f": {provider_detail}" if provider_detail else ""
                         raise GroqClientError(
-                            f"Groq rejected the moderation request (HTTP {response.status_code})"
-                            f"{suffix}"
+                            f"Groq request failed (HTTP {response.status_code}){suffix}",
+                            status_code=response.status_code,
                         )
 
                     try:
                         message = response.json()["choices"][0]["message"]
                     except (KeyError, IndexError, TypeError, ValueError) as exc:
-                        raise GroqClientError("Groq returned an invalid response") from exc
+                        raise GroqClientError(
+                            "Groq returned an invalid response (HTTP 502)",
+                            status_code=502,
+                        ) from exc
                     if not isinstance(message, dict):
-                        raise GroqClientError("Groq returned an invalid response")
+                        raise GroqClientError(
+                            "Groq returned an invalid response (HTTP 502)",
+                            status_code=502,
+                        )
                     if isinstance(message.get("refusal"), str) and message["refusal"].strip():
-                        raise GroqContentRefused("Groq refused to classify the message")
+                        raise GroqContentRefused(
+                            "Groq refused to process the message",
+                            status_code=response.status_code,
+                        )
                     content = message.get("content")
                     if not isinstance(content, str):
-                        raise GroqClientError("Groq returned an invalid response")
+                        raise GroqClientError(
+                            "Groq returned an invalid response (HTTP 502)",
+                            status_code=502,
+                        )
                     return content
         except httpx.HTTPError as exc:
-            raise GroqClientError("Groq request failed") from exc
+            raise GroqClientError("Groq request failed (HTTP 502)", status_code=502) from exc
 
-        raise GroqClientError("Groq request failed")
+        raise GroqClientError("Groq request failed (HTTP 502)", status_code=502)

@@ -30,7 +30,9 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
     } catch (cause) {
       setError(
         cause instanceof ApiError
-          ? cause.message
+          ? cause.message.includes(`HTTP ${cause.status}`)
+            ? cause.message
+            : `${cause.message} (HTTP ${cause.status})`
           : 'Could not retrieve match data. Please try again.',
       );
     } finally {

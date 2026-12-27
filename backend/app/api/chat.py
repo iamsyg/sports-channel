@@ -74,9 +74,12 @@ def submit_chat_message(
     try:
         moderation = moderator.moderate(payload.text)
     except ModerationUnavailable as exc:
+        detail = exc.message
+        if exc.status_code is not None and f"HTTP {exc.status_code}" not in detail:
+            detail = f"{detail} (HTTP {exc.status_code})"
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Chat moderation is temporarily unavailable. Please try again shortly.",
+            detail=f"Chat moderation LLM error: {detail}",
             headers={"Retry-After": "2"},
         ) from exc
     if not moderation.approved:

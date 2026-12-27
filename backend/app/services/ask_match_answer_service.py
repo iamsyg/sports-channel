@@ -47,6 +47,16 @@ class GeneratedAskMatchAnswer(BaseModel):
 class AskMatchAnswerUnavailable(Exception):
     """Raised when Groq cannot produce a valid grounded answer."""
 
+    def __init__(
+        self,
+        message: str = "Ask Match generation failed",
+        *,
+        status_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
 
 class AskMatchAnswerService:
     def __init__(self, client: GroqClient) -> None:
@@ -71,8 +81,13 @@ class AskMatchAnswerService:
             answer = GeneratedAskMatchAnswer.model_validate_json(content).answer
             self._validate_numeric_claims(answer, facts)
             return answer
-        except (GroqClientError, ValidationError, ValueError) as exc:
-            raise AskMatchAnswerUnavailable("Ask Match generation failed") from exc
+        except GroqClientError as exc:
+            raise AskMatchAnswerUnavailable(exc.message, status_code=exc.status_code) from exc
+        except (ValidationError, ValueError) as exc:
+            raise AskMatchAnswerUnavailable(
+                f"LLM returned an invalid answer: {exc}",
+                status_code=502,
+            ) from exc
 
     @staticmethod
     def _validate_numeric_claims(answer: str, facts: list[AskMatchFact]) -> None:

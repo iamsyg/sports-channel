@@ -73,7 +73,13 @@ def set_match_paused(
         db.execute(
             update(BallCommentary)
             .where(BallCommentary.match_id == match_id, BallCommentary.status == "failed")
-            .values(status="pending", text=None, generated_at=None)
+            .values(
+                status="pending",
+                text=None,
+                error_message=None,
+                error_status_code=None,
+                generated_at=None,
+            )
         )
     match.is_paused = payload.paused
     db.commit()

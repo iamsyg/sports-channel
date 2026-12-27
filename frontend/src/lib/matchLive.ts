@@ -117,6 +117,8 @@ export interface LiveCommentaryMessage {
   seq: number;
   status: 'pending' | 'generating' | 'complete' | 'failed';
   text: string | null;
+  error_message?: string | null;
+  error_status_code?: number | null;
 }
 
 export function parseLiveCommentaryMessage(
@@ -136,7 +138,13 @@ export function parseLiveCommentaryMessage(
         parsed.status !== 'complete' &&
         parsed.status !== 'failed') ||
       (parsed.text !== null && typeof parsed.text !== 'string') ||
-      (parsed.status === 'complete' && typeof parsed.text !== 'string')
+      (parsed.status === 'complete' && typeof parsed.text !== 'string') ||
+      (parsed.error_message !== undefined &&
+        parsed.error_message !== null &&
+        typeof parsed.error_message !== 'string') ||
+      (parsed.error_status_code !== undefined &&
+        parsed.error_status_code !== null &&
+        typeof parsed.error_status_code !== 'number')
     ) {
       return null;
     }
@@ -160,6 +168,8 @@ export function applyLiveCommentaryMessage(
               ...ball,
               ai_commentary: message.text,
               ai_commentary_status: message.status,
+              ai_commentary_error: message.error_message ?? null,
+              ai_commentary_error_status_code: message.error_status_code ?? null,
             }
           : ball,
       ),
